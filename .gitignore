@@ -5,6 +5,9 @@ app/src-tauri/target/
 app/node_modules/
 app/dist/
 
+# 发布引擎依赖
+publisher/node_modules/
+
 # 系统文件
 .DS_Store
 *.local

@@ -1,0 +1,20 @@
+{
+  "name": "one-post-publisher",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "一稿四方的一键发布引擎：本机加密登录态 + 浏览器自动化多平台发布",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "test": "tsx --test tests/*.test.ts",
+    "verify": "tsx src/verify.ts"
+  },
+  "dependencies": {
+    "playwright": "^1.56.0",
+    "express": "^4.21.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0",
+    "@types/node": "^22.0.0",
+    "@types/express": "^4.17.0"
+  }
+}

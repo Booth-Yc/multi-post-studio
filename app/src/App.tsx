@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { adapt, defaultDraft, PLATFORM_ORDER, charCount } from './adapter'
 import type { Draft, PlatformKey, PlatformResult } from './types'
+import PublishPanel from './PublishPanel'
 import './App.css'
 
 const STORAGE_KEY = 'multipost-draft-v1'
@@ -265,8 +266,11 @@ function App() {
         </section>
       </div>
 
+      {/* 一键发布面板：勾选平台，填一次内容，同时发布 */}
+      <PublishPanel draft={draft} adapted={result.platforms} />
+
       <footer className="footer">
-        数据只存本机 · 最后一下「发布」留给你 · 规则依据 2026-12 平台官方资料
+        数据只存本机 · 登录态加密不上传 · 规则依据 2026-12 平台官方资料
       </footer>
     </div>
   )
