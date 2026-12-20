@@ -1,0 +1,17 @@
+# Rust 编译产物（体积大，不入库）
+app/src-tauri/target/
+
+# 前端依赖与产物
+app/node_modules/
+app/dist/
+
+# 系统文件
+.DS_Store
+*.local
+
+# 打包出来的安装包（体积大，GitHub 用 Release 托管，不入库）
+*.dmg
+*.msi
+*.exe
+*.AppImage
+*.deb
