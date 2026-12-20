@@ -79,9 +79,29 @@ export default function PublishPanel({ draft, adapted }: Props) {
 
   const authorized = (p: Platform) => auth.find(a => a.platform === p)?.authorized || false
 
+  // 纯本地演示：引擎未启动时，在浏览器/WebView 内模拟逐个平台发布，桌面版双击即可用
+  const localPublish = async () => {
+    setPublishing(true)
+    setResults([])
+    setNote('')
+    const out: Result[] = []
+    for (const p of [...selected]) {
+      const ms = 500 + Math.floor(Math.random() * 500)
+      await new Promise(r => setTimeout(r, ms))
+      out.push({ platform: p, ok: true, demo: true, elapsedMs: ms })
+      setResults([...out])
+    }
+    setPublishing(false)
+    setNote(`完成：成功 ${out.length} 个（本地演示，未真发到平台，无需启动引擎）`)
+  }
+
   const doPublish = async () => {
     if (selected.size === 0) { setNote('请先勾选至少一个平台'); return }
-    if (!engineOn) { setNote('发布引擎未启动。请先在终端运行 npm run start（publisher 目录）。'); return }
+    if (!engineOn) {
+      // 演示模式下引擎没启动也能玩：纯前端模拟
+      if (demo) { await localPublish(); return }
+      setNote('发布引擎未启动。请在终端运行 npm run start（publisher 目录），或打开演示模式。'); return
+    }
     if (!demo) {
       const unauth = [...selected].filter(p => !authorized(p))
       if (unauth.length) {
@@ -174,7 +194,9 @@ export default function PublishPanel({ draft, adapted }: Props) {
 
       <div className="engine-state">
         <span className={`engine-dot ${engineOn ? 'on' : ''}`} />
-        {engineOn ? '发布引擎已连接' : '发布引擎未启动（终端运行 npm run start）'}
+        {engineOn ? '发布引擎已连接 · 可演示 / 真实发布'
+          : demo ? '纯本地演示模式 · 无需引擎即可体验'
+          : '引擎未启动 · 关掉演示模式需先在终端运行 npm run start'}
       </div>
 
       <div className="publish-section-title">发布到（可多选）</div>

@@ -50,6 +50,8 @@ v0.1 只做"适配 + 复制"，确实没省掉"分别发布"这一步。v0.2 补
 
 默认就是**演示模式**：用本地模拟后台跑通一键发布全流程，不需要账号。在界面里勾选平台点「一键发布」即可看到效果。
 
+**桌面版（DMG 安装）双击即可用**：即使没启动发布引擎，演示模式也会自动降级成「纯本地演示」——在 App 里直接模拟发布，勾选平台点发布就能看到结果，完全不需要终端或 Node 环境。要真实发布时才需要启动引擎并授权。
+
 真发到平台需要先授权（本人扫码）+ 校准选择器，详见 `publisher/README.md`。
 
 ## 分别启动（开发用）
@@ -84,10 +86,10 @@ cp -R "app/src-tauri/target/release/bundle/macos/一稿四方.app" "$STAGING/"
 
 # 2. 用系统推荐的新命令从文件夹创建压缩镜像
 diskutil image create from --format UDZO --volumeName "一稿四方" \
-  "$STAGING" "app/src-tauri/target/release/bundle/dmg/一稿四方_0.1.0_aarch64.dmg"
+  "$STAGING" "app/src-tauri/target/release/bundle/dmg/一稿四方_0.2.0_aarch64.dmg"
 
 # 3. 校验并清理
-hdiutil verify "app/src-tauri/target/release/bundle/dmg/一稿四方_0.1.0_aarch64.dmg"
+hdiutil verify "app/src-tauri/target/release/bundle/dmg/一稿四方_0.2.0_aarch64.dmg"
 rm -rf "$STAGING"
 ```
 
@@ -101,7 +103,7 @@ multi-post-studio/
 │   └── PLATFORM_RULES.md      # 四平台规则清单（调研依据，含可信度分级）
 ├── releases/                  # 已打包好的桌面应用（macOS arm64）
 │   ├── 一稿四方.app
-│   └── 一稿四方_0.1.0_aarch64.dmg
+│   └── 一稿四方_0.2.0_aarch64.dmg
 └── app/
     ├── src/
     │   ├── adapter.ts         # 适配引擎（纯函数，核心逻辑）
