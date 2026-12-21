@@ -18,6 +18,7 @@ test('四平台各按自己的规则，视频号界面键 channels 与引擎键 
   assert.equal(limitFor('douyin').bytes, 4 * GB);
   assert.equal(limitFor('xiaohongshu').bytes, 16 * GB);
   assert.equal(limitFor('wechat').bytes, limitFor('channels').bytes);
+  assert.equal(limitFor('wechat').bytes, 20 * GB, '视频号发布页实测 20GB');
   assert.ok(limitFor('default').bytes >= 16 * GB, '通用素材不额外卡大小');
   assert.equal(MEDIA_LIMITS.bilibili.note.includes('粉丝数≥1000'), true, '要写清 64G 解锁条件');
 });

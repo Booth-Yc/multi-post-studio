@@ -37,11 +37,13 @@ export const DEFAULT_SELECTORS: Record<Platform, Record<string, string>> = {
     success: 'text=/投稿成功|稿件提交成功|审核中/',
   },
   wechat: {
-    title: 'input[placeholder*="标题"]',
-    body: '[contenteditable="true"]',
-    tags: 'input[placeholder*="话题"]',
-    upload: 'input[type="file"]',
-    submit: 'button:has-text("发表")',
+    // 视频号「发表动态」实测（2026-12-21 截图）：描述框带「添加描述」占位，
+    // 标题是选填的「短标题」；话题在描述框里点 #话题，没有独立输入框。
+    title: 'input[placeholder*="短标题"], input[placeholder*="流量"]',
+    body: '[contenteditable="true"], textarea[placeholder*="描述"], textarea',
+    tags: 'button:has-text("话题")',
+    upload: 'input[type="file"][accept*="video"]',
+    submit: 'button:has-text("发表"), span:has-text("发表")',
   },
 };
 

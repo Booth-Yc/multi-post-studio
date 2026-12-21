@@ -49,12 +49,12 @@ export const MEDIA_LIMITS: Record<LimitPlatform, MediaLimit> = {
     note: '官方帮助中心未公布明确的文件大小上限，这里不额外卡大小，最终以发布页实际显示为准',
   },
   wechat: {
-    bytes: 4 * GB, label: '4GB', platformName: '视频号',
-    note: '视频号文件大小有 2GB 与 4GB 两种说法，这里取较宽的一档；以发布页实际显示为准',
+    bytes: 20 * GB, label: '20GB', platformName: '视频号',
+    note: '视频号电脑端发布页实测：8 小时以内、不超过 20GB、建议 1080p 及以上（2026-12-21 用户截图一手）；取代早前帮助中心 2GB/4GB 的说法',
   },
   channels: {
-    bytes: 4 * GB, label: '4GB', platformName: '视频号',
-    note: '视频号文件大小有 2GB 与 4GB 两种说法，这里取较宽的一档；以发布页实际显示为准',
+    bytes: 20 * GB, label: '20GB', platformName: '视频号',
+    note: '视频号电脑端发布页实测：8 小时以内、不超过 20GB、建议 1080p 及以上（2026-12-21 用户截图一手）；取代早前帮助中心 2GB/4GB 的说法',
   },
   /** 没带平台参数（例如「一键发布」里的通用素材）：不额外拦，取最宽松档 */
   default: {

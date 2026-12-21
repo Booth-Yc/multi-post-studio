@@ -147,34 +147,34 @@ function adaptBilibili(draft: Draft): PlatformResult {
   }
 }
 
-// 视频号：配文≤1000、超3行折叠、话题 #xx#、无发布接口须人工发
+// 视频号：视频描述框承载正文与话题、短标题选填、3 行折叠（2026-12-21 发布页截图实测）
 function adaptChannels(draft: Draft): PlatformResult {
   const warnings: string[] = []
   const checks: string[] = []
 
   const body = truncate(draft.body, 1000)
-  if (body.cut) warnings.push('配文超过 1000 字，已自动截断')
+  if (body.cut) warnings.push('视频描述超过 1000 字，已自动截断')
 
   // 视频号 3 行折叠：这里只提醒，不替用户砍内容
   const lineCount = body.text.split('\n').filter(l => l.trim()).length
-  if (lineCount > 3) warnings.push(`配文有 ${lineCount} 行，视频号超过 3 行会折叠，重要信息请放前 3 行`)
+  if (lineCount > 3) warnings.push(`视频描述有 ${lineCount} 行，视频号超过 3 行会折叠，重要信息请放前 3 行`)
 
   const topics = formatTopics(draft.topics.slice(0, 10), 'hash')
   if (topics.length < 3) warnings.push('视频号建议至少 3 个热门标签，曝光机会更大')
 
-  checks.push('视频号没有第三方发布接口：需在视频号助手后台手动发表')
+  checks.push('视频号没有第三方发布接口：程序靠本机浏览器自动化在视频号助手后台发表')
   checks.push('不能用 GIF 图片和 HDR 视频；H.265 视频要在 iOS 或 Mac Safari 发表')
   checks.push('不能纯发文字，必须配视频或图片')
   if (draft.contentType === 'video') {
-    checks.push('画幅 16:9 或 9:16、1080p 以上；别批量发同质化内容（会失去流量激励）')
+    checks.push('发布页实测：8 小时以内、不超过 20GB、建议 1080p 及以上；封面 3:4')
   }
 
   return {
     key: 'channels', name: '视频号',
-    title: truncate(draft.title, 1000).text, body: body.text, topics,
+    title: truncate(draft.title, 20).text, body: body.text, topics,
     topicLabel: '话题',
     titleCount: charCount(draft.title), bodyCount: charCount(body.text), topicCount: topics.length,
-    warnings, checks, coverRatio: '视频 16:9 或 9:16，主页封面 1:1'
+    warnings, checks, coverRatio: '3:4（个人主页和分享卡片）'
   }
 }
 

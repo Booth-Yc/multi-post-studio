@@ -119,6 +119,32 @@ test('母版封面自动映射到没单独选封面的平台，单独选过的�
   assert.equal(buildMappingPayload(own).cover.value, '/tmp/B站专属.jpg')
 })
 
+test('视频号字段按真实发布页：短标题/描述来自母版，话题并入描述，上限 20GB/封面 3:4', () => {
+  const s = PLATFORM_SCHEMAS.channels
+  assert.equal(s.calibrated, true)
+  assert.equal(s.coverRatio, '3:4（个人主页和分享卡片）')
+  assert.ok(s.mediaRule.includes('20GB'))
+  const byId = Object.fromEntries(s.fields.map(f => [f.id, f]))
+  // 截图里的真实字段都在
+  for (const id of ['video', 'cover', 'description', 'shortTitle', 'topics', 'location', 'collection', 'link', 'activity', 'scheduled', 'videoMark', 'saveDraft', 'preview', 'submit']) {
+    assert.ok(byId[id], `视频号缺字段 ${id}`)
+  }
+  assert.equal(byId.description.required, true)
+  assert.equal(byId.shortTitle.source, 'adapted.title')
+  assert.equal(byId.description.source, 'adapted.body')
+  assert.ok(byId.video.hint?.includes('20GB'))
+  assert.ok(byId.cover.hint?.includes('3:4'))
+  // 话题是描述框里的按钮，不单独映射；但发布时并入描述值
+  const draft = defaultDraft()
+  const c: FieldContext = {
+    platform: 'channels', draft, adapted: adapt(draft).platforms.channels,
+    media: ['/tmp/v.mp4'], overrides: {},
+  }
+  const m = buildMappingPayload(c, 'channels')
+  assert.equal(m.topics, undefined, '话题不该单独进映射')
+  assert.ok(m.description.value.includes(c.adapted.topics[0].replace(/^#|#$| /g, '')), '描述值应含话题')
+})
+
 test('预览里亲自选过的人工项带 userSet，发布时才会自动填', () => {
   const c = ctx()
   const auto = buildMappingPayload(c)

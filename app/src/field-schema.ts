@@ -82,6 +82,14 @@ const SECTIONS_SIMPLE: SectionDef[] = [
   { key: 'submit', title: '提交', description: '预览里不真提交，用下方「一键发布」。' },
 ]
 
+/** 视频号「发表动态」真实页面的板块划分（2026-12-21 截图实测） */
+const SECTIONS_CHANNELS: SectionDef[] = [
+  { key: 'upload', title: '上传视频与封面', description: '左侧虚线框上传视频（8 小时内 / 20GB 内 / 建议 1080p）；右侧封面预览是 3:4，点「编辑」可裁剪。' },
+  { key: 'basic', title: '内容信息', description: '视频描述、短标题、话题已从左边母版映射过来；视频描述框里可点 #话题、@视频号。' },
+  { key: 'extra', title: '更多设置', description: '位置、合集、链接、活动、定时发表、视频标注，按稿件情况选，留空的项程序不会替你猜。' },
+  { key: 'submit', title: '提交', description: '真实页面底部是「保存草稿 / 手机预览 / 发表」三个按钮；预览里不真提交，用下方「一键发布」。' },
+]
+
 /** B站真实后台的全部字段（顺序即页面从上到下的顺序） */
 export const BILIBILI_FIELDS: FieldDef[] = [
   // ===== 发布视频 =====
@@ -201,22 +209,56 @@ const DY_FIELDS: FieldDef[] = [
   { id: 'submit', label: '发布', section: 'submit', kind: 'action', source: 'manual', manual: true },
 ]
 
-/** 视频号：channels 是界面键，引擎里对应 wechat */
+/**
+ * 视频号：channels 是界面键，引擎里对应 wechat。
+ * 字段顺序、名称、占位文字全部按 2026-12-21 用户提供的「视频管理 / 发表动态」真实截图。
+ * 注意：视频号没有独立"标题"框——主内容在「视频描述」，标题是选填的「短标题」。
+ */
 const CHANNELS_FIELDS: FieldDef[] = [
+  // ===== 上传（页面左侧虚线框）=====
   { id: 'video', label: '视频文件', section: 'upload', kind: 'file', required: true, source: 'media', upload: 'video',
-    hint: '电脑端 3 秒–8 小时、≤2GB，16:9 或 9:16', selectors: ['input[type="file"][accept*="video"]', 'input[type="file"]'] },
-  { id: 'cover', label: '封面', section: 'upload', kind: 'cover', required: true, source: 'cover', upload: 'cover',
-    hint: '16:9 或 9:16，点击选本机图片', selectors: ['input[type="file"][accept*="image"]', 'input[type="file"]'] },
-  { id: 'caption', label: '配文', section: 'basic', kind: 'textarea', required: true, source: 'adapted.body', max: 1000, unit: '字',
-    hint: '超过 3 行会被折叠', selectors: ['[contenteditable="true"]', 'textarea'] },
-  { id: 'tags', label: '话题', section: 'basic', kind: 'tags', source: 'adapted.topics',
-    hint: '话题格式 #xx#', selectors: ['[contenteditable="true"]', 'input[placeholder*="话题"]'] },
+    hint: '支持上传 8 小时以内、不超过 20GB 的视频，建议分辨率为 1080p 及以上',
+    selectors: ['input[type="file"][accept*="video"]', 'input[type="file"]'] },
+  // ===== 封面预览（页面右侧顶部，"编辑"按钮 + 3:4 说明）=====
+  { id: 'cover', label: '封面预览', section: 'upload', kind: 'cover', required: true, source: 'cover', upload: 'cover',
+    hint: '个人主页和分享卡片 3:4；点「编辑」可裁剪，点击方框选本机图片',
+    selectors: ['input[type="file"][accept*="image"]', 'input[type="file"]'] },
+
+  // ===== 内容信息 =====
+  { id: 'description', label: '视频描述', section: 'basic', kind: 'textarea', required: true, source: 'adapted.body', max: 1000, unit: '字',
+    hint: '占位文字「添加描述」；描述框里可带 #话题、@视频号，超过 3 行会被折叠所以重点前置',
+    selectors: ['[contenteditable="true"]', 'textarea[placeholder*="描述"]', 'textarea'] },
+  { id: 'shortTitle', label: '短标题', section: 'basic', kind: 'text', source: 'adapted.title', max: 20, unit: '字',
+    hint: '占位文字「填写短标题有机会获得更多流量」；选填，来自母版标题',
+    selectors: ['input[placeholder*="短标题"]', 'input[placeholder*="流量"]'] },
+  { id: 'topics', label: '话题', section: 'basic', kind: 'note', source: 'adapted.topics',
+    hint: '视频号没有独立话题框：在「视频描述」里点 #话题 按钮添加，话题格式 #xx#；下面的话题会自动并入描述',
+    selectors: ['#话题', 'button:has-text("话题")'] },
+
+  // ===== 更多设置 =====
   { id: 'location', label: '位置', section: 'extra', kind: 'text', source: 'draft.location',
-    hint: '来自母版，可留空', selectors: ['input[placeholder*="位置"]'] },
-  { id: 'original', label: '原创声明', section: 'extra', kind: 'switch', source: 'manual', manual: true,
-    hint: '按稿件实际情况勾选' },
-  { id: 'activity', label: '活动 / 合集', section: 'extra', kind: 'note', source: 'manual', manual: true,
-    hint: '按稿件情况人工选择' },
+    hint: '下拉选择，页面默认显示「中山市」；来自母版地理位置，可留空',
+    selectors: ['input[placeholder*="位置"]', '[class*="location"]'] },
+  { id: 'collection', label: '添加到合集', section: 'extra', kind: 'select', source: 'manual', manual: true,
+    hint: '下拉「选择合集」，按稿件情况选；没选就留空',
+    selectors: ['[class*="collection"]', 'input[placeholder*="合集"]'] },
+  { id: 'link', label: '链接', section: 'extra', kind: 'select', source: 'manual', manual: true,
+    hint: '下拉「选择链接」，按稿件情况选；没选就留空',
+    selectors: ['[class*="link"]', 'input[placeholder*="链接"]'] },
+  { id: 'activity', label: '活动', section: 'extra', kind: 'select', source: 'manual', manual: true,
+    hint: '下拉，页面默认「不参与活动」',
+    selectors: ['[class*="activity"]', 'input[placeholder*="活动"]'] },
+  { id: 'scheduled', label: '定时发表', section: 'extra', kind: 'select', source: 'manual', manual: true,
+    options: ['不定时', '定时'],
+    hint: '单选「不定时 / 定时」，默认不定时',
+    selectors: ['[class*="schedule"]', 'input[type="radio"]'] },
+  { id: 'videoMark', label: '视频标注', section: 'extra', kind: 'select', source: 'manual', manual: true,
+    hint: '下拉「选择视频标注」，按稿件情况选；没选就留空',
+    selectors: ['[class*="mark"]', 'input[placeholder*="标注"]'] },
+
+  // ===== 提交（底部三个按钮）=====
+  { id: 'saveDraft', label: '保存草稿', section: 'submit', kind: 'action', source: 'manual', manual: true },
+  { id: 'preview', label: '手机预览', section: 'submit', kind: 'action', source: 'manual', manual: true },
   { id: 'submit', label: '发表', section: 'submit', kind: 'action', source: 'manual', manual: true },
 ]
 
@@ -238,8 +280,8 @@ export const PLATFORM_SCHEMAS: Record<PlatformKey, PlatformSchema> = {
   },
   channels: {
     key: 'channels', name: '视频号', color: '#07c160', soft: '#eafaf0',
-    coverRatio: '16:9 或 9:16', mediaRule: '3 秒–8 小时 · ≤2GB',
-    calibrated: false, sections: SECTIONS_SIMPLE, fields: CHANNELS_FIELDS,
+    coverRatio: '3:4（个人主页和分享卡片）', mediaRule: '8 小时内 · ≤20GB · 建议 1080p',
+    calibrated: true, sections: SECTIONS_CHANNELS, fields: CHANNELS_FIELDS,
   },
 }
 
@@ -348,8 +390,16 @@ export function buildMappingPayload(ctx: FieldContext, platform: PlatformKey = c
   for (const f of PLATFORM_SCHEMAS[platform].fields) {
     if (f.kind === 'note' || f.kind === 'action') continue
     const isFile = f.kind === 'cover' || f.kind === 'file'
+    let value = isFile ? resolveFieldPath(f, ctx) : resolveFieldValue(f, ctx)
+    // 视频号没有独立话题框：话题要打进「视频描述」里，所以把话题并到描述值末尾
+    if (platform === 'channels' && f.id === 'description') {
+      const topics = resolveFieldValue(
+        { id: 'topics', label: '话题', source: 'adapted.topics', section: 'basic', kind: 'note' }, ctx,
+      )
+      if (topics.trim()) value = `${value}\n\n${topics}`.trim()
+    }
     out[f.id] = {
-      value: isFile ? resolveFieldPath(f, ctx) : resolveFieldValue(f, ctx),
+      value,
       kind: f.kind,
       selectors: f.selectors,
       required: f.required,
