@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { loadSession } from './session-store.js';
 import { COMPOSE_URLS } from './adapters/base.js';
+import { CN_CONTEXT } from './browser-context.js';
 import type { CalibrationResult, Platform } from './types.js';
 
 const SHOT_DIR = path.join(os.homedir(), '.multi-post-studio', 'calibration');
@@ -29,7 +30,7 @@ export async function calibrate(platform: Platform, account = 'default'): Promis
   let browser;
   try {
     browser = await chromium.launch({ headless: false, channel: 'chrome' });
-    const context = await browser.newContext({ storageState: session as never });
+    const context = await browser.newContext({ ...CN_CONTEXT, storageState: session as never });
     const page = await context.newPage();
     await page.goto(COMPOSE_URLS[platform], { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(3500);

@@ -19,7 +19,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { createMockApp } from '../mock/server.js';
-import { hasSession, sessionHealth, listSessions, saveSession, deleteSession, storageInfo } from './session-store.js';
+import { hasSession, sessionHealth, loginQuality, listSessions, saveSession, deleteSession, storageInfo } from './session-store.js';
+import { CN_CONTEXT } from './browser-context.js';
 import { calibrate } from './calibrate.js';
 import { PublishScheduler } from './scheduler.js';
 import type { Platform, PostContent, PublishReport, PublishTarget } from './types.js';
@@ -28,7 +29,8 @@ const PLATFORMS: Platform[] = ['xiaohongshu', 'douyin', 'bilibili', 'wechat'];
 const LOGIN_URLS: Record<Platform, string> = {
   xiaohongshu: 'https://creator.xiaohongshu.com/login',
   douyin: 'https://creator.douyin.com/',
-  bilibili: 'https://passport.bilibili.com/login',
+  // 明确指定国内站参数：裸地址会被 B站 自动补上 site=OVERSEAS（海外站参数）
+  bilibili: 'https://passport.bilibili.com/login?site=MAIN&lang=zh-CN',
   wechat: 'https://channels.weixin.qq.com/login',
 };
 
@@ -66,11 +68,17 @@ app.post('/api/login/start', async (req, res) => {
   const platform = req.body.platform as Platform;
   if (!PLATFORMS.includes(platform)) return res.status(400).json({ error: '不支持的平台' });
   try {
+    const name = platform === 'bilibili' ? 'B站' : platform;
+    // 已有登录窗口就复用并刷新，避免重复开一堆 Chrome 窗口
+    if (loginBrowser && loginContext && loginPage && !loginPage.isClosed()) {
+      await loginPage.goto(LOGIN_URLS[platform], { waitUntil: 'domcontentloaded' });
+      return res.json({ ok: true, message: `已刷新 ${name} 登录页（还是原来那个窗口）。二维码有时效，看到"二维码失效"就点一下刷新，再用手机 B站 App 扫；别点下面的"其他方式登录"。` });
+    }
     loginBrowser = await chromium.launch({ headless: false, channel: 'chrome' });
-    loginContext = await loginBrowser.newContext();
+    loginContext = await loginBrowser.newContext(CN_CONTEXT);
     loginPage = await loginContext.newPage();
     await loginPage.goto(LOGIN_URLS[platform], { waitUntil: 'domcontentloaded' });
-    res.json({ ok: true, message: `已打开 ${platform} 登录页，请在浏览器里扫码登录。登录完成后点「保存授权」。` });
+    res.json({ ok: true, message: `已打开 ${name} 登录页。请用手机 B站 App 扫码（二维码失效就点一下刷新），别点"其他方式登录"。看到进入创作中心后，回界面点「我已登录，保存授权」。` });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
   }
@@ -83,10 +91,19 @@ app.post('/api/login/save', async (req, res) => {
   if (!loginContext) return res.status(400).json({ error: '请先打开登录页' });
   try {
     const state = await loginContext.storageState();
+    const quality = loginQuality(platform, state);
+    if (!quality.ok) {
+      // 关键：没真的登录成功就不存，也别关窗口——用户还要继续扫码
+      return res.status(400).json({
+        error: quality.reason,
+        hint: '登录窗口还开着，扫码成功后再点一次「我已登录，保存授权」。',
+        cookieCount: quality.cookieCount,
+      });
+    }
     saveSession(platform, state, account);
     await loginBrowser?.close();
     loginBrowser = null; loginContext = null; loginPage = null;
-    res.json({ ok: true, message: `${platform} 授权已加密保存到本机` });
+    res.json({ ok: true, message: `${platform} 授权已加密保存到本机（检测到 ${quality.cookieCount} 项登录凭证）。建议接着点「检测页面元素」核对投稿页。` });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
   }

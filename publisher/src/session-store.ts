@@ -128,6 +128,33 @@ export function sessionHealth(platform: Platform, account = 'default') {
   };
 }
 
+/**
+ * 保存授权前的质检：判断浏览器里是不是真的登录成功了。
+ * B站 认 SESSDATA / DedeUserID 这两个登录凭证（网站存在浏览器里的小票，叫 cookie）；
+ * 没有它们就说明只是打开了登录页、还没扫码成功，绝不能存成"已授权"。
+ */
+export function loginQuality(platform: Platform, state: unknown): { ok: boolean; reason: string; cookieCount: number } {
+  const cookies = (state as { cookies?: Array<{ name?: string; expires?: number }> } | null)?.cookies;
+  const list = Array.isArray(cookies) ? cookies : [];
+  const now = Date.now() / 1000;
+  const live = list.filter(c => !c.expires || c.expires < 0 || c.expires > now);
+  const names = new Set(live.map(c => c.name));
+  if (platform === 'bilibili') {
+    const ok = names.has('SESSDATA') && names.has('DedeUserID');
+    return {
+      ok,
+      reason: ok ? 'B站登录凭证有效' : '还没检测到 B站 登录成功。请在弹出的窗口里用 B站 App 扫码（二维码失效就点一下刷新），看到进入创作中心后再点保存。',
+      cookieCount: list.length,
+    };
+  }
+  const ok = live.length > 0;
+  return {
+    ok,
+    reason: ok ? '检测到有效登录凭证' : '还没检测到登录成功，请先在弹出的窗口里完成扫码/登录再点保存。',
+    cookieCount: list.length,
+  };
+}
+
 /** 存储目录位置（供界面显示，证明文件在本机） */
 export function storageInfo() {
   return { dir: SESSION_DIR, keyFile: KEY_FILE };

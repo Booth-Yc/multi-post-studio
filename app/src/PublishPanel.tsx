@@ -216,7 +216,7 @@ export default function PublishPanel({ draft, adapted }: Props) {
       const data = await r.json()
       if (data.error) { setNote(`打开登录页失败：${data.error}`); return }
       setLoginPending(p)
-      setNote(`已打开 ${PLATFORMS.find(x => x.key === p)?.name} 登录页。请在新窗口里扫码登录，看到"登录成功 / 进入创作中心"后，再点下面的「我已登录，保存授权」。`)
+      setNote(data.message || `已打开 ${PLATFORMS.find(x => x.key === p)?.name} 登录页，请扫码后再点「我已登录，保存授权」。`)
     } catch {
       setNote('引擎未启动，无法授权')
     }
@@ -231,8 +231,8 @@ export default function PublishPanel({ draft, adapted }: Props) {
       })
       const data = await r.json()
       await refresh()
-      setNote(data.ok ? '授权已加密保存到本机。建议接着点「检测页面元素」核对投稿页。' : `保存失败：${data.error}`)
-      setLoginPending(null)
+      setNote(data.ok ? (data.message || '授权已加密保存到本机') : `还没保存：${data.error}${data.hint ? '\n' + data.hint : ''}`)
+      if (data.ok) setLoginPending(null)
     } catch {
       setNote('保存授权失败，请重试')
     }
@@ -329,6 +329,7 @@ export default function PublishPanel({ draft, adapted }: Props) {
           {loginPending && (
             <>
               <button className="auth-confirm" onClick={saveLogin}>我已登录，保存授权</button>
+              <button className="auth-btn" onClick={() => startLogin(loginPending)}>刷新登录页（二维码过期时点）</button>
               <button className="auth-btn" onClick={() => setLoginPending(null)}>取消</button>
             </>
           )}

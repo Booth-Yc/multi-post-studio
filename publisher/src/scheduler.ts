@@ -10,6 +10,7 @@ import { chromium, type Browser } from 'playwright';
 import crypto from 'node:crypto';
 import { loadSession, storageInfo } from './session-store.js';
 import { COMPOSE_URLS, DEFAULT_SELECTORS } from './adapters/base.js';
+import { CN_CONTEXT } from './browser-context.js';
 import { publishOneAttempt } from './attempt.js';
 import type { EngineConfig, Platform, PostContent, PublishReport, PublishResult, PublishTarget } from './types.js';
 
@@ -115,9 +116,10 @@ export class PublishScheduler {
       storageState = session;
     }
 
-    const context = await browser.newContext(
-      storageState ? { storageState: storageState as never } : {},
-    );
+    const context = await browser.newContext({
+      ...CN_CONTEXT,
+      ...(storageState ? { storageState: storageState as never } : {}),
+    });
     const page = await context.newPage();
 
     const composeUrl = isDemo
