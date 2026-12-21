@@ -20,13 +20,19 @@ export function assetName(path: string): string {
   return raw.replace(/^\d{10,}-/, '').replace(/^local:/, '')
 }
 
-/** 选完一个文件后换回本机路径；engineOn=false 时退化为纯本地演示路径 */
-export async function uploadAsset(file: File, engineOn: boolean): Promise<PickedAsset> {
+/**
+ * 选完一个文件后换回本机路径；engineOn=false 时退化为纯本地演示路径。
+ * platform 告诉引擎按哪家的规则校验大小（B站 16GB、抖音 4GB…），
+ * 不传就是通用素材，按最宽松档处理。
+ */
+export async function uploadAsset(file: File, engineOn: boolean, platform?: string): Promise<PickedAsset> {
   const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined
   if (!engineOn) {
     return { path: `local:${file.name}`, previewUrl, name: file.name }
   }
-  const r = await fetch(`${ENGINE}/api/media/upload?name=${encodeURIComponent(file.name)}`, {
+  const params = new URLSearchParams({ name: file.name })
+  if (platform) params.set('platform', platform)
+  const r = await fetch(`${ENGINE}/api/media/upload?${params}`, {
     method: 'POST', body: file,
   })
   const data = await r.json()

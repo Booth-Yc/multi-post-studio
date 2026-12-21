@@ -122,18 +122,21 @@ POST /api/publish
 | `POST /api/login/start` | 打开登录页（有头浏览器，本人扫码） |
 | `POST /api/login/save` | 保存登录态到本机加密存储 |
 | `POST /api/logout` | 删除某平台登录态 |
-| `POST /api/media/upload?name=xx.mp4` | 素材文件本体 → 本机绝对路径（不联网） |
+| `POST /api/media/upload?name=xx.mp4&platform=bilibili` | 素材文件本体 → 本机绝对路径（不联网）；`platform` 决定按哪家的大小上限校验 |
 | `POST /api/calibrate` | 只读投稿页元素清单 + 本机截图，绝不提交 |
 | `POST /api/publish` | 一键发布（支持每平台独立文案、字段映射 `targets[].mapping`、选择器覆盖、提交前暂停） |
+| `GET /api/report/:id` | 查询发布结果 |
 
 `/api/publish` 的 `options` 还支持：`selectors`（按平台覆盖选择器）、`pauseMs`（提交前暂停毫秒数）、`headless`、`retries`、`jitterMs`。
-| `GET /api/report/:id` | 查询发布结果 |
+
+**素材大小上限**（`src/media-limits.ts` 是唯一数据源，规则来源见 `docs/PLATFORM_RULES.md`）：B站 16GB（网页端实测，粉丝≥1000 可解锁 64G）、抖音 4GB、小红书 16GB（官方未公布，不额外卡）、视频号 4GB（2GB/4GB 说法有分歧，取宽的一档）、不带 `platform` 的通用素材 64GB。上传前先用请求头里的文件大小预检，超限直接拒绝、不往磁盘写。账号解锁更大额度时用环境变量覆盖，例如 `MEDIA_MAX_GB_BILIBILI=64 npm run start`；`GET /api/status` 会返回当前实际生效的 `mediaLimits`。
 
 ## 架构
 
 ```
 界面(React) ──HTTP──> 引擎(index.ts)
                         ├─ session-store.ts   登录态 AES-256-GCM 加密
+                        ├─ media-limits.ts    四平台素材大小上限（可环境变量覆盖）
                         ├─ scheduler.ts       串行调度 + 随机间隔 + 重试 + 结果回收 + 映射透传
                         └─ adapters/          四平台发布适配器（选择器可覆盖、按映射表填表）
 ```

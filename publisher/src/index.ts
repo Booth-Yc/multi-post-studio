@@ -23,6 +23,7 @@ import { hasSession, sessionHealth, loginQuality, listSessions, saveSession, del
 import { CN_CONTEXT } from './browser-context.js';
 import { calibrate } from './calibrate.js';
 import { probePlatform } from './probe.js';
+import { ALLOWED_EXT, limitError, limitFor, MEDIA_LIMITS } from './media-limits.js';
 import { PublishScheduler } from './scheduler.js';
 import type { Platform, PostContent, PublishReport, PublishTarget } from './types.js';
 
@@ -98,7 +99,11 @@ app.get('/api/status', (_req, res) => {
     authorized: hasSession(p),
     ...sessionHealth(p),
   }));
-  res.json({ status, sessions: listSessions(), storage: storageInfo(), loginPending: loginPlatform, autoSaveHint });
+  // 把当前实际生效的素材上限告诉界面，方便核对（环境变量覆盖后这里也会跟着变）
+  const mediaLimits = Object.fromEntries(
+    Object.entries(MEDIA_LIMITS).map(([key, v]) => [key, { label: limitFor(key).label, note: v.note }]),
+  );
+  res.json({ status, sessions: listSessions(), storage: storageInfo(), loginPending: loginPlatform, autoSaveHint, mediaLimits });
 });
 
 /** 打开登录页：有头浏览器，用户自己扫码/登录。登录态只在本机内存里，未落盘。 */
@@ -165,10 +170,6 @@ app.post('/api/logout', (req, res) => {
  * 浏览器自动化上传文件必须拿到真实路径。文件全程只在本机 127.0.0.1 内流转。
  */
 const MEDIA_DIR = path.join(os.homedir(), '.multi-post-studio', 'media');
-const ALLOWED_EXT = new Set([
-  '.mp4', '.mov', '.m4v', '.avi', '.mkv', '.webm', '.flv',
-  '.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.heic',
-]);
 app.post('/api/media/upload', (req, res) => {
   const name = path.basename(String(req.query.name || 'media'))
     .replace(/[^a-zA-Z0-9._\-\u4e00-\u9fa5]/g, '_');
@@ -176,10 +177,16 @@ app.post('/api/media/upload', (req, res) => {
   if (!ALLOWED_EXT.has(ext)) {
     return res.status(400).json({ error: `不支持的文件类型：${ext || '未知'}` });
   }
+  // 按平台取上限：B站 16GB（可配置为 64GB），不再一刀切卡 2GB
+  const limit = limitFor(req.query.platform);
+  // 先用请求头里的文件大小预检：超限直接拒绝，不必先往磁盘写几十 GB 再删
+  const declared = Number(req.headers['content-length'] || 0);
+  if (Number.isFinite(declared) && declared > limit.bytes) {
+    return res.status(413).json({ error: limitError(limit) });
+  }
   fs.mkdirSync(MEDIA_DIR, { recursive: true, mode: 0o700 });
   const dest = path.join(MEDIA_DIR, `${Date.now()}-${name}`);
   const ws = fs.createWriteStream(dest, { mode: 0o600 });
-  const MAX = 2 * 1024 * 1024 * 1024; // 2 GB
   let size = 0;
   let done = false;
   const finish = (code: number, body: object) => {
@@ -188,14 +195,23 @@ app.post('/api/media/upload', (req, res) => {
     res.status(code).json(body);
   };
   req.on('data', (chunk: Buffer) => {
+    if (done) return;
     size += chunk.length;
-    if (size > MAX) {
+    if (size > limit.bytes) {
       ws.destroy();
       try { fs.unlinkSync(dest); } catch { /* 忽略 */ }
-      finish(413, { error: '文件超过 2 GB 上限' });
+      finish(413, { error: limitError(limit) });
       req.destroy();
     }
   });
+  // 传到一半断开（取消选择、关页面）就清掉残片，别在素材目录里留 0 字节文件
+  const cleanup = () => {
+    if (done) return;
+    ws.destroy();
+    try { fs.unlinkSync(dest); } catch { /* 忽略 */ }
+  };
+  req.on('aborted', cleanup);
+  req.on('error', cleanup);
   ws.on('finish', () => finish(200, { ok: true, path: dest, name, size }));
   ws.on('error', (e) => finish(500, { error: e.message }));
   req.pipe(ws);

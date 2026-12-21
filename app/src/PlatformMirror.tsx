@@ -74,7 +74,7 @@ export default function PlatformMirror({ platform, ctx, result, masterThumb, onO
     setBusy(kind)
     setNote('')
     try {
-      const asset = await uploadAsset(file, engineOn)
+      const asset = await uploadAsset(file, engineOn, platform)
       if (asset.previewUrl) setPreviews(p => ({ ...p, [asset.path]: asset.previewUrl! }))
       onAssetSelected(kind, asset)
       setNote(engineOn
