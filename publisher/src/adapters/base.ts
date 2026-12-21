@@ -4,6 +4,7 @@
  */
 import type { Locator, Page } from 'playwright';
 import type { AdapterOptions, Platform, PlatformAdapter, PostContent } from '../types.js';
+import { setStage } from '../run-state.js';
 
 /** 平台默认选择器（真实平台创作中心）。平台改版后由外部 selectors 覆盖。 */
 export const DEFAULT_SELECTORS: Record<Platform, Record<string, string>> = {
@@ -27,8 +28,10 @@ export const DEFAULT_SELECTORS: Record<Platform, Record<string, string>> = {
     title: 'input[placeholder*="标题"], .video-title input, input[placeholder*="请输入稿件标题"]',
     body: '[contenteditable="true"], textarea[placeholder*="简介"]',
     tags: 'input[placeholder*="标签"], input[placeholder*="添加标签"]',
-    // 页面实测：三个 file 框，视频框的 accept 是 .mp4,.flv,... 扩展名列表
-    upload: 'input[type="file"][accept*=".mp4"]',
+    // 页面实测（2026-12-21 probe）：投稿第一页有 3 个 file 框，
+    // 第一个是无 name 的隐藏框，真正被 B站上传组件监听的是 name="buploader" 那个。
+    // 以前用 accept*=".mp4" 的 first() 命中了第一个隐藏框，设了文件也不触发上传。
+    upload: 'input[type="file"][name="buploader"][accept*=".mp4"]',
     submit: 'button:has-text("立即投稿"), span:has-text("立即投稿"), button:has-text("投稿")',
     // B站专属：投稿成功标志（找不到时按超时报错，不静默当成功）
     success: 'text=/投稿成功|稿件提交成功|审核中/',
@@ -137,11 +140,21 @@ export class DouyinAdapter extends BaseAdapter {
   platform = 'douyin' as const;
 }
 
-/** 上传完成后"填稿件信息"那一步是否出现（字符串脚本，避免浏览器端注入问题） */
+/** 上传完成后"填稿件信息"那一步是否出现（只认真输入框，别被页面提示文字骗了） */
 const BILI_FORM_READY = `(() => {
-  const has = (s) => !!document.querySelector(s);
+  const has = (s) => {
+    const el = document.querySelector(s);
+    return !!el && (!!el.offsetParent || el.getClientRects().length > 0);
+  };
   return has('input[placeholder*="标题"]') || has('textarea[placeholder*="简介"]') ||
-         has('[contenteditable="true"]') || document.body.innerText.includes('稿件标题');
+         has('[contenteditable="true"]') || has('.video-title input');
+})()`;
+
+/** 抓页面上的上传进度文字，给界面/日志显示"传到哪了" */
+const BILI_UPLOAD_STATUS = `(() => {
+  const lines = document.body.innerText.split('\\n').map(s => s.trim()).filter(Boolean);
+  const hit = lines.find(s => s.length <= 60 && /上传中|上传完成|上传失败|%|排队中/.test(s));
+  return hit || '';
 })()`;
 
 /** 依次尝试候选选择器，第一个能用的就填；页面改版时比写死一个选择器更耐造 */
@@ -231,6 +244,49 @@ export async function uploadCoverFromMapping(
 }
 
 /**
+ * B站投稿页第一步真正把视频交出去。
+ * 优先点「上传视频」按钮、等文件选择框弹出再给文件（和真人操作完全一样，
+ * B站上传组件 buploader 会认这个事件）；组件改版不弹框时，退回到直接给
+ * name="buploader" 的输入框设文件。绝不给那个无 name 的隐藏框设文件。
+ */
+async function uploadVideoOnBilibili(page: Page, file: string, fallbackSelector: string): Promise<void> {
+  // 可能盖住上传区的新手引导层，先关掉
+  await page.getByText('知道了', { exact: true }).first().click({ timeout: 1500 }).catch(() => {});
+
+  const trigger = await findFirst(page, [
+    'button:has-text("上传视频")',
+    '[class*="upload"] >> text=上传视频',
+    'text=上传视频',
+  ]);
+  if (trigger) {
+    const chooserPromise = page.waitForEvent('filechooser', { timeout: 10000 }).catch(() => null);
+    await trigger.click({ timeout: 6000 }).catch(() => {});
+    const chooser = await chooserPromise;
+    if (chooser) {
+      await chooser.setFiles(file);
+      setStage('B站：已通过「上传视频」按钮把视频交给投稿页，等它传完…');
+      return;
+    }
+  }
+
+  const candidates = [
+    'input[type="file"][name="buploader"][accept*=".mp4"]',
+    fallbackSelector,
+    'input[type="file"][name="buploader"]',
+  ];
+  for (const s of candidates) {
+    const input = page.locator(s).first();
+    if (!await input.count()) continue;
+    try {
+      await input.setInputFiles(file);
+      setStage(`B站：已将视频放进上传框（${s}），等它传完…`);
+      return;
+    } catch { /* 换下一个候选 */ }
+  }
+  throw new Error('找不到 B站投稿页的视频上传框（name="buploader"），页面可能改版。已中止，未点提交。');
+}
+
+/**
  * B站是两步式投稿页（页面实测）：
  *   第一步只有「上传视频」按钮和 3 个隐藏 file 框，没有标题框、没有投稿按钮；
  *   视频传完才进入第二步「填稿件信息」页，那里才有标题/简介/标签/分区/立即投稿。
@@ -244,6 +300,7 @@ export class BilibiliAdapter extends BaseAdapter {
     // 演示模式的模拟页是单页表单，仍走通用流程
     if (opts.demo) return super.publish(page, content, { ...opts, selectors: sel });
 
+    setStage('B站：已打开投稿页（自动操作的 Chrome 窗口），准备上传视频…');
     await page.goto(opts.composeUrl, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1200);
 
@@ -251,17 +308,26 @@ export class BilibiliAdapter extends BaseAdapter {
     if (!content.media.length) {
       throw new Error('B站视频投稿必须先选择视频文件。已中止，未点提交。');
     }
-    // 映射表里若校准过视频框的定位规则，优先用它
-    const uploadSel = opts.mapping?.video?.selectors?.[0] || sel.upload;
-    await page.locator(uploadSel).first().setInputFiles(content.media);
-    try {
-      await page.waitForFunction(BILI_FORM_READY, undefined, { timeout: 300000 });
-    } catch {
+    // 只交第一个视频：第一步是"选一个视频"，多传会让页面迟迟不进第二步
+    await uploadVideoOnBilibili(page, content.media[0], sel.upload);
+
+    // 等"填稿件信息"页出现；期间把页面上的上传进度实时同步给界面和引擎日志
+    const deadline = Date.now() + 300000;
+    let ready = false;
+    while (Date.now() < deadline) {
+      ready = await page.evaluate(BILI_FORM_READY).catch(() => false) as boolean;
+      if (ready) break;
+      const status = await page.evaluate(BILI_UPLOAD_STATUS).catch(() => '') as string;
+      setStage(`B站：视频上传中${status ? `（${status}）` : ''}，等出现"填稿件信息"页…`);
+      await page.waitForTimeout(5000);
+    }
+    if (!ready) {
       throw new Error('视频上传 5 分钟内没有进入"填稿件信息"页（文件太大、网络慢或页面改版）。已中止，未点提交，也不会重复上传。');
     }
     await page.waitForTimeout(1500);
 
     // —— 阶段 2：填稿件信息 ——
+    setStage('B站：视频已传完，正在按预览里的映射填标题、简介、标签和封面…');
     // 先按"镜像预览"送来的同一张字段映射表填；没覆盖到的字段再用内置候选兜底
     const filled = await fillFromMapping(page, opts.mapping);
     if (!filled.title && content.title) {
@@ -292,7 +358,10 @@ export class BilibiliAdapter extends BaseAdapter {
     await uploadCoverFromMapping(page, opts.mapping);
 
     // 安全门：有头浏览器里留时间人工补分区/封面
-    if (opts.pauseBeforeSubmit) await page.waitForTimeout(opts.pauseMs ?? 8000);
+    if (opts.pauseBeforeSubmit) {
+      setStage('B站：提交前暂停几秒，可在自动打开的 Chrome 里人工补分区/封面…');
+      await page.waitForTimeout(opts.pauseMs ?? 8000);
+    }
 
     const btn = await findFirst(page, [
       'button:has-text("立即投稿")', 'span:has-text("立即投稿")', 'button:has-text("投稿")',
@@ -307,10 +376,12 @@ export class BilibiliAdapter extends BaseAdapter {
     if (!enabled) {
       throw new Error('「立即投稿」按钮一直不可用：通常是分区、封面或稿件类型还没填/选。已中止，未点提交。');
     }
+    setStage('B站：正在点「立即投稿」…');
     await btn.click();
     await page.waitForTimeout(1500);
 
     // 提交后校验，避免"点了一下就报成功"
+    setStage('B站：已提交，正在等成功提示…');
     try {
       await page.locator(sel.success).first().waitFor({ state: 'visible', timeout: 30000 });
     } catch {

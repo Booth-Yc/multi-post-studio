@@ -12,6 +12,7 @@ import { loadSession, storageInfo } from './session-store.js';
 import { COMPOSE_URLS, DEFAULT_SELECTORS } from './adapters/base.js';
 import { CN_CONTEXT } from './browser-context.js';
 import { publishOneAttempt } from './attempt.js';
+import { setStage } from './run-state.js';
 import type { EngineConfig, Platform, PostContent, PublishReport, PublishResult, PublishTarget } from './types.js';
 
 function sleep(ms: number) { return new Promise(r => setTimeout(r, ms)); }
@@ -56,8 +57,12 @@ export class PublishScheduler {
     const results: PublishResult[] = [];
     const isDemo = !!this.cfg.mockBaseUrl;
 
+    const CN: Record<string, string> = {
+      bilibili: 'B站', douyin: '抖音', xiaohongshu: '小红书', wechat: '视频号',
+    };
     let browser: Browser | null = null;
     try {
+      setStage(`正在启动本机 Chrome（自动操作窗口），准备发布到 ${targets.map(t => CN[t.platform] || t.platform).join('、')}…`);
       browser = await chromium.launch({
         headless: this.cfg.headless ?? !isDemo,
         // 用系统 Chrome，避免再下载浏览器；缓存里有 chromium 时也可不传
@@ -65,8 +70,11 @@ export class PublishScheduler {
       });
 
       for (const target of targets) {
+        const name = CN[target.platform] || target.platform;
+        setStage(`正在发布到 ${name}…`);
         const result = await this.publishOne(browser, content, target, id);
         results.push(result);
+        setStage(`${name}：${result.ok ? '本平台已完成' : `失败（${result.error}）`}`);
         onProgress?.(result);
         // 平台之间随机间隔，降低被判自动化风险
         if (targets.indexOf(target) < targets.length - 1) {

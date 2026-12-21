@@ -66,6 +66,8 @@ export default function PublishPanel({ draft, adapted, fieldOverrides, covers, m
   const [manualPath, setManualPath] = useState('')
   const [uploading, setUploading] = useState(false)
   const [autoHint, setAutoHint] = useState('')
+  /** 引擎实时回报的发布阶段（大视频上传很久，别让人以为只是"跳到了网页"） */
+  const [runStage, setRunStage] = useState('')
 
   // 探测引擎是否启动，并拉取授权状态
   const refresh = async () => {
@@ -75,6 +77,8 @@ export default function PublishPanel({ draft, adapted, fieldOverrides, covers, m
       setAuth(data.status || [])
       setEngineOn(true)
       setAutoHint(data.autoSaveHint || '')
+      const run = data.publishRun
+      setRunStage(run && !run.finished ? (run.stage || '') : '')
       if (!data.loginPending) setLoginPending(null)
       return true
     } catch {
@@ -409,6 +413,16 @@ export default function PublishPanel({ draft, adapted, fieldOverrides, covers, m
           <>一键发布到 {selected.size} 个平台 →</>
         )}
       </button>
+
+      {publishing && !demo && (
+        <div className="publish-progress">
+          <div className="pp-text"><span className="spinner" /> {runStage || '正在启动本机浏览器…'}</div>
+          <div className="pp-hint">
+            程序会自动打开一个 Chrome 窗口并操作平台后台，那个窗口就是发布过程，请不要手动关掉它。
+            几个 GB 的视频上传可能要几分钟，这里会实时显示进度。
+          </div>
+        </div>
+      )}
 
       {note && <div className="publish-note">{note}</div>}
 

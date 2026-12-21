@@ -24,6 +24,7 @@ import { CN_CONTEXT } from './browser-context.js';
 import { calibrate } from './calibrate.js';
 import { probePlatform } from './probe.js';
 import { ALLOWED_EXT, limitError, limitFor, MEDIA_LIMITS } from './media-limits.js';
+import { beginRun, endRun, getRun } from './run-state.js';
 import { PublishScheduler } from './scheduler.js';
 import type { Platform, PostContent, PublishReport, PublishTarget } from './types.js';
 
@@ -103,7 +104,7 @@ app.get('/api/status', (_req, res) => {
   const mediaLimits = Object.fromEntries(
     Object.entries(MEDIA_LIMITS).map(([key, v]) => [key, { label: limitFor(key).label, note: v.note }]),
   );
-  res.json({ status, sessions: listSessions(), storage: storageInfo(), loginPending: loginPlatform, autoSaveHint, mediaLimits });
+  res.json({ status, sessions: listSessions(), storage: storageInfo(), loginPending: loginPlatform, autoSaveHint, mediaLimits, publishRun: getRun() });
 });
 
 /** 打开登录页：有头浏览器，用户自己扫码/登录。登录态只在本机内存里，未落盘。 */
@@ -245,16 +246,21 @@ app.post('/api/publish', async (req, res) => {
     mockBaseUrl: opts.mockBaseUrl,
     headless: isDemo ? true : (opts.headless ?? false),
     jitterMs: opts.jitterMs || [1500, 3500],
-    retries: opts.retries ?? 1,
+    // 真实发布默认不自动重试：重试会再传一遍几个 GB 的视频，还可能重复投稿
+    retries: opts.retries ?? (isDemo ? 1 : 0),
     pauseBeforeSubmit: opts.pauseBeforeSubmit ?? false,
     pauseMs: opts.pauseMs,
     selectors: opts.selectors,
   });
+  // 同一时间只允许一个发布任务（引擎是单机的，界面也是串行的）
+  beginRun(targets.map(t => t.platform));
   try {
     const report = await scheduler.publish(content, targets);
     reports.set(report.id, report);
+    endRun(report.succeeded, report.failed);
     res.json(report);
   } catch (e) {
+    endRun(0, targets.length);
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
   }
 });

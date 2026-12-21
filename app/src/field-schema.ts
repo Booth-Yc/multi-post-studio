@@ -89,7 +89,8 @@ export const BILIBILI_FIELDS: FieldDef[] = [
     id: 'video', label: '视频文件', section: 'upload', kind: 'file', required: true,
     source: 'media', upload: 'video',
     hint: '网页端 16G 以内、10 小时以内（粉丝≥1000 解锁 64G）；推荐 MP4/MOV/MKV、H.264/H.265 编码、aac 音频',
-    selectors: ['input[type="file"][accept*=".mp4"]'],
+    // 实测：投稿第一页有 3 个 file 框，B站上传组件只认 name="buploader" 那个
+    selectors: ['input[type="file"][name="buploader"][accept*=".mp4"]', 'input[type="file"][name="buploader"]'],
   },
   { id: 'addVideo', label: '添加视频', section: 'upload', kind: 'note', source: 'manual', manual: true, hint: '可继续添加下一个视频' },
   { id: 'addPart', label: '添加分P', section: 'upload', kind: 'note', source: 'manual', manual: true, hint: '多 P 稿件用' },
