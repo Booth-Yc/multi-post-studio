@@ -22,6 +22,7 @@ import { createMockApp } from '../mock/server.js';
 import { hasSession, sessionHealth, loginQuality, listSessions, saveSession, deleteSession, storageInfo } from './session-store.js';
 import { CN_CONTEXT } from './browser-context.js';
 import { calibrate } from './calibrate.js';
+import { probePlatform } from './probe.js';
 import { PublishScheduler } from './scheduler.js';
 import type { Platform, PostContent, PublishReport, PublishTarget } from './types.js';
 
@@ -206,6 +207,13 @@ app.post('/api/calibrate', async (req, res) => {
   if (!PLATFORMS.includes(platform)) return res.status(400).json({ error: '不支持的平台' });
   const result = await calibrate(platform, req.body.account || 'default');
   res.json(result);
+});
+
+/** 发布页字段探测：只读列出真实后台要填哪些信息，供"预览镜像 + 映射填表"使用。 */
+app.post('/api/probe', async (req, res) => {
+  const platform = req.body.platform as Platform;
+  if (!PLATFORMS.includes(platform)) return res.status(400).json({ error: '不支持的平台' });
+  res.json(await probePlatform(platform, req.body.url, req.body.account || 'default'));
 });
 
 /** 一键发布：同一篇内容发到勾选的多个平台。 */
