@@ -49,8 +49,45 @@ app.use(express.json({ limit: '2mb' }));
 let loginBrowser: Browser | null = null;
 let loginContext: BrowserContext | null = null;
 let loginPage: Page | null = null;
+let loginPlatform: Platform | null = null;
+let loginTimer: ReturnType<typeof setInterval> | null = null;
+let autoSaveHint = '';
 // 最近的发布报告，供界面查询
 const reports = new Map<string, PublishReport>();
+
+function stopLoginWatch() {
+  if (loginTimer) clearInterval(loginTimer);
+  loginTimer = null;
+}
+
+/**
+ * 自动检测扫码成功并保存授权。
+ * 用户已经在界面点过「授权」，等于同意程序读取这个窗口的登录态；
+ * 凭证仍然只加密存本机，且必须过同一套质检（没扫码绝不落盘）。
+ */
+async function watchLoginOnce() {
+  if (!loginContext || !loginPlatform) return;
+  const platform = loginPlatform;
+  try {
+    const state = await loginContext.storageState();
+    const quality = loginQuality(platform, state);
+    if (!quality.ok) return;
+    saveSession(platform, state);
+    stopLoginWatch();
+    loginPlatform = null;
+    await loginBrowser?.close();
+    loginBrowser = null; loginContext = null; loginPage = null;
+    autoSaveHint = `已自动检测到 ${platform === 'bilibili' ? 'B站' : platform} 扫码登录成功，授权已加密保存到本机（${quality.cookieCount} 项凭证）。可以点「检测页面元素」了。`;
+  } catch { /* 页面正在跳转时读不到，下一轮再试 */ }
+}
+
+function startLoginWatch(platform: Platform) {
+  stopLoginWatch();
+  loginPlatform = platform;
+  loginTimer = setInterval(watchLoginOnce, 2000);
+  // 最多盯 10 分钟，避免用户忘了关窗口导致常驻轮询
+  setTimeout(() => { if (loginPlatform === platform) stopLoginWatch(); }, 10 * 60 * 1000);
+}
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'one-post-publisher' }));
 
@@ -60,7 +97,7 @@ app.get('/api/status', (_req, res) => {
     authorized: hasSession(p),
     ...sessionHealth(p),
   }));
-  res.json({ status, sessions: listSessions(), storage: storageInfo() });
+  res.json({ status, sessions: listSessions(), storage: storageInfo(), loginPending: loginPlatform, autoSaveHint });
 });
 
 /** 打开登录页：有头浏览器，用户自己扫码/登录。登录态只在本机内存里，未落盘。 */
@@ -70,15 +107,18 @@ app.post('/api/login/start', async (req, res) => {
   try {
     const name = platform === 'bilibili' ? 'B站' : platform;
     // 已有登录窗口就复用并刷新，避免重复开一堆 Chrome 窗口
+    autoSaveHint = '';
     if (loginBrowser && loginContext && loginPage && !loginPage.isClosed()) {
       await loginPage.goto(LOGIN_URLS[platform], { waitUntil: 'domcontentloaded' });
-      return res.json({ ok: true, message: `已刷新 ${name} 登录页（还是原来那个窗口）。二维码有时效，看到"二维码失效"就点一下刷新，再用手机 B站 App 扫；别点下面的"其他方式登录"。` });
+      startLoginWatch(platform);
+      return res.json({ ok: true, message: `已刷新 ${name} 登录页（还是原来那个窗口）。二维码有时效，看到"二维码失效"就点一下刷新，再用手机 B站 App 扫；别点下面的"其他方式登录"。扫码成功会自动保存授权。` });
     }
     loginBrowser = await chromium.launch({ headless: false, channel: 'chrome' });
     loginContext = await loginBrowser.newContext(CN_CONTEXT);
     loginPage = await loginContext.newPage();
     await loginPage.goto(LOGIN_URLS[platform], { waitUntil: 'domcontentloaded' });
-    res.json({ ok: true, message: `已打开 ${name} 登录页。请用手机 B站 App 扫码（二维码失效就点一下刷新），别点"其他方式登录"。看到进入创作中心后，回界面点「我已登录，保存授权」。` });
+    startLoginWatch(platform);
+    res.json({ ok: true, message: `已打开 ${name} 登录页。请用手机 B站 App 扫码（二维码失效就点一下刷新），别点"其他方式登录"。扫码成功后会自动保存授权，界面状态也会自己更新。` });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
   }
@@ -101,9 +141,12 @@ app.post('/api/login/save', async (req, res) => {
       });
     }
     saveSession(platform, state, account);
+    stopLoginWatch();
+    loginPlatform = null;
     await loginBrowser?.close();
     loginBrowser = null; loginContext = null; loginPage = null;
-    res.json({ ok: true, message: `${platform} 授权已加密保存到本机（检测到 ${quality.cookieCount} 项登录凭证）。建议接着点「检测页面元素」核对投稿页。` });
+    autoSaveHint = `${platform === 'bilibili' ? 'B站' : platform} 授权已加密保存到本机（检测到 ${quality.cookieCount} 项登录凭证）。建议接着点「检测页面元素」核对投稿页。`;
+    res.json({ ok: true, message: autoSaveHint });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
   }

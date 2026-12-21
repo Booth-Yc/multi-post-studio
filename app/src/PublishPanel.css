@@ -165,6 +165,14 @@
 }
 .refresh-btn:hover { border-color: var(--accent); color: var(--accent); }
 
+.auto-hint {
+  margin: 0 0 12px; padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, #30d158 12%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, #30d158 30%, var(--border));
+  color: var(--text-2); font-size: 11.5px; line-height: 1.55;
+}
+
 .publish-warning {
   margin: 0 0 14px; padding: 10px 12px;
   border-radius: var(--radius-sm);

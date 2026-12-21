@@ -52,6 +52,7 @@ export default function PublishPanel({ draft, adapted }: Props) {
   const [calibrating, setCalibrating] = useState<Platform | null>(null)
   const [manualPath, setManualPath] = useState('')
   const [uploading, setUploading] = useState(false)
+  const [autoHint, setAutoHint] = useState('')
 
   // 探测引擎是否启动，并拉取授权状态
   const refresh = async () => {
@@ -60,6 +61,8 @@ export default function PublishPanel({ draft, adapted }: Props) {
       const data = await r.json()
       setAuth(data.status || [])
       setEngineOn(true)
+      setAutoHint(data.autoSaveHint || '')
+      if (!data.loginPending) setLoginPending(null)
       return true
     } catch {
       setEngineOn(false)
@@ -67,7 +70,12 @@ export default function PublishPanel({ draft, adapted }: Props) {
       return false
     }
   }
-  useEffect(() => { refresh() }, [])
+  // 每 2.5 秒同步一次授权状态：扫码成功/自动保存后界面会自己变成"已授权"，不用手动刷新
+  useEffect(() => {
+    refresh()
+    const t = setInterval(refresh, 2500)
+    return () => clearInterval(t)
+  }, [])
 
   const toggle = (p: Platform) => {
     setSelected(prev => {
@@ -289,6 +297,8 @@ export default function PublishPanel({ draft, adapted }: Props) {
           : '引擎未启动 · 关掉演示模式需先在终端运行 ./start.sh'}
         <button className="refresh-btn" onClick={() => refresh()}>刷新状态</button>
       </div>
+
+      {autoHint && <div className="auto-hint">✓ {autoHint}</div>}
 
       {!demo && (
         <div className="publish-warning">

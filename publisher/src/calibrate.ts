@@ -18,6 +18,36 @@ import type { CalibrationResult, Platform } from './types.js';
 
 const SHOT_DIR = path.join(os.homedir(), '.multi-post-studio', 'calibration');
 
+/** 在页面里只读地抓元素清单（纯 JS 字符串，不点击、不填写、不上传） */
+const DUMP_SCRIPT = `(() => {
+  const outer = (el) => el.outerHTML.slice(0, 240);
+  const inputs = [...document.querySelectorAll('input,textarea,[contenteditable]')].slice(0, 80).map(el => ({
+    tag: el.tagName.toLowerCase(),
+    type: el.getAttribute('type') || undefined,
+    placeholder: el.getAttribute('placeholder') || el.getAttribute('data-placeholder') || undefined,
+    id: el.id || undefined,
+    className: typeof el.className === 'string' ? el.className.slice(0, 120) : undefined,
+    outer: outer(el),
+  }));
+  const buttons = [...document.querySelectorAll('button,[role="button"],a')]
+    .map(el => ({
+      tag: el.tagName.toLowerCase(),
+      text: (el.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 60),
+      className: typeof el.className === 'string' ? el.className.slice(0, 120) : undefined,
+    }))
+    .filter(b => b.text.length > 0).slice(0, 80);
+  const hints = [...document.querySelectorAll('body *')]
+    .filter(el => el.children.length === 0)
+    .map(el => ({
+      tag: el.tagName.toLowerCase(),
+      text: (el.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 60),
+      className: typeof el.className === 'string' ? el.className.slice(0, 120) : undefined,
+    }))
+    .filter(h => h.text && /上传|标题|标签|分区|投稿|封面|简介|类型|声明|发布|100%|完成/.test(h.text))
+    .slice(0, 80);
+  return { inputs, buttons, hints };
+})()`;
+
 export async function calibrate(platform: Platform, account = 'default'): Promise<CalibrationResult> {
   const base: CalibrationResult = {
     platform, url: '', loggedIn: false, title: '', inputs: [], buttons: [], hints: [],
@@ -43,34 +73,8 @@ export async function calibrate(platform: Platform, account = 'default'): Promis
     const shot = path.join(SHOT_DIR, `${platform}.png`);
     try { await page.screenshot({ path: shot, fullPage: false }); } catch { /* 截图失败不影响清单 */ }
 
-    const dump = await page.evaluate(() => {
-      const outer = (el: Element) => el.outerHTML.slice(0, 240);
-      const inputs = [...document.querySelectorAll('input,textarea,[contenteditable]')].slice(0, 80).map(el => ({
-        tag: el.tagName.toLowerCase(),
-        type: el.getAttribute('type') || undefined,
-        placeholder: el.getAttribute('placeholder') || el.getAttribute('data-placeholder') || undefined,
-        id: el.id || undefined,
-        className: typeof el.className === 'string' ? el.className.slice(0, 120) : undefined,
-        outer: outer(el),
-      }));
-      const buttons = [...document.querySelectorAll('button,[role="button"],a')]
-        .map(el => ({
-          tag: el.tagName.toLowerCase(),
-          text: (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60),
-          className: typeof el.className === 'string' ? el.className.slice(0, 120) : undefined,
-        }))
-        .filter(b => b.text.length > 0).slice(0, 80);
-      const hints = [...document.querySelectorAll('body *')]
-        .filter(el => el.children.length === 0)
-        .map(el => ({
-          tag: el.tagName.toLowerCase(),
-          text: (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60),
-          className: typeof el.className === 'string' ? el.className.slice(0, 120) : undefined,
-        }))
-        .filter(h => h.text && /上传|标题|标签|分区|投稿|封面|简介|类型|声明|发布|100%|完成/.test(h.text))
-        .slice(0, 80);
-      return { inputs, buttons, hints };
-    });
+    // 用字符串形式传给页面，避开 tsx/esbuild 给函数注入的 __name 辅助函数在浏览器里不存在的问题
+    const dump = await page.evaluate(DUMP_SCRIPT) as Pick<CalibrationResult, 'inputs' | 'buttons' | 'hints'>;
 
     await context.close();
     return { ...base, url, title, loggedIn, screenshot: shot, ...dump };
