@@ -66,16 +66,19 @@ export abstract class BaseAdapter implements PlatformAdapter {
     await page.goto(opts.composeUrl, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1000);
 
+    // 0) 先按预览用的同一张映射表填真实后台；没命中的字段再由下面的默认规则兜底
+    const filled = await fillFromMapping(page, opts.mapping);
+
     // 1) 填标题
-    if (content.title && await page.locator(sel.title).count()) {
+    if (!filled.title && content.title && await page.locator(sel.title).count()) {
       await page.locator(sel.title).first().fill(content.title);
     }
     // 2) 填正文（contenteditable 用 fill 也可）
-    if (content.body && await page.locator(sel.body).count()) {
+    if (!filled.body && content.body && await page.locator(sel.body).count()) {
       await page.locator(sel.body).first().fill(content.body);
     }
     // 3) 填话题/标签（逐个输入并回车，贴近真实操作）
-    if (content.tags.length && await page.locator(sel.tags).count()) {
+    if (!filled.tags && content.tags.length && await page.locator(sel.tags).count()) {
       const tagInput = page.locator(sel.tags).first();
       for (const raw of content.tags) {
         const tag = raw.startsWith('#') ? raw : `#${raw}`;
@@ -89,6 +92,8 @@ export abstract class BaseAdapter implements PlatformAdapter {
       await page.locator(sel.upload).first().setInputFiles(content.media);
       await page.waitForTimeout(600);
     }
+    // 4b) 预览里选好的封面，按映射表的定位规则填进封面框（找不到就留给人工）
+    await uploadCoverFromMapping(page, opts.mapping);
 
     // 5) 平台特有步骤（例如 B站 等视频上传完成、等按钮可用）
     await this.beforeSubmit(page, content, sel);
@@ -172,7 +177,10 @@ export async function fillFromMapping(
   const done = { title: false, body: false, tags: false };
   if (!mapping) return done;
   for (const [id, entry] of Object.entries(mapping)) {
-    if (!entry.value?.trim() || entry.manual || !entry.selectors?.length) continue;
+    // 人工确认项：没在预览里亲自选过就不替用户猜；选过就照选的填
+    if (!entry.value?.trim() || (entry.manual && !entry.userSet) || !entry.selectors?.length) continue;
+    // 文件类由专用函数上传，避免和视频框抢同一个 input
+    if (entry.kind === 'cover' || entry.kind === 'file') continue;
     try {
       if (entry.kind === 'tags') {
         const input = await findFirst(page, entry.selectors);
@@ -200,6 +208,26 @@ export async function fillFromMapping(
     } catch { /* 单个字段失败不影响其他字段，后面还有兜底 */ }
   }
   return done;
+}
+
+/**
+ * 把预览里选好的封面填进后台的封面上传框。
+ * 视频/图片素材仍走 content.media，两者分开，避免抢同一个 file 框。
+ */
+export async function uploadCoverFromMapping(
+  page: Page,
+  mapping: import('../types.js').FieldMapping | undefined,
+): Promise<boolean> {
+  if (!mapping) return false;
+  const entry = Object.values(mapping).find(e => e.kind === 'cover');
+  if (!entry?.value?.trim() || !entry.selectors?.length) return false;
+  const input = await findFirst(page, entry.selectors);
+  if (!input) return false;
+  try {
+    await input.setInputFiles(entry.value);
+    await page.waitForTimeout(800);
+    return true;
+  } catch { return false; }
 }
 
 /**
@@ -259,6 +287,9 @@ export class BilibiliAdapter extends BaseAdapter {
         }
       }
     }
+
+    // 预览里选好的封面：按映射表定位规则自动填进封面框
+    await uploadCoverFromMapping(page, opts.mapping);
 
     // 安全门：有头浏览器里留时间人工补分区/封面
     if (opts.pauseBeforeSubmit) await page.waitForTimeout(opts.pauseMs ?? 8000);

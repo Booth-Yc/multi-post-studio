@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { Draft, PlatformKey } from './types'
-import { buildMappingPayload } from './field-schema'
-import type { FieldContext, MappingPayload } from './field-schema'
+import { buildMappingPayload, PLATFORM_SCHEMAS } from './field-schema'
+import type { MappingPayload } from './field-schema'
+import { uploadAsset, assetName } from './media-upload'
 import './PublishPanel.css'
 
 const ENGINE = 'http://127.0.0.1:8787'
@@ -38,17 +39,23 @@ interface Props {
   draft: Draft
   /** 各平台适配后的成品内容（键为界面平台键，视频号是 channels） */
   adapted: Record<PlatformKey, { title: string; body: string; topics: string[] }>
-  /** B站 镜像预览里改过的字段值；发布时和预览用同一份 */
-  fieldOverrides: Record<string, string>
-  /** 素材变化时回传，供镜像预览显示"上传完成"的文件名 */
-  onMediaPathsChange?: (paths: string[]) => void
+  /** 各平台预览里改过的字段值；发布时和预览用同一份 */
+  fieldOverrides: Record<PlatformKey, Record<string, string>>
+  /** 各平台在预览里选好的封面路径 */
+  covers: Record<string, string>
+  /** 母版封面：平台没单独选时用它 */
+  masterCover: string
+  /** 视频/图片素材路径（预览与发布面板共用唯一真源） */
+  mediaPaths: string[]
+  onMediaPathsChange: (paths: string[]) => void
 }
 
-export default function PublishPanel({ draft, adapted, fieldOverrides, onMediaPathsChange }: Props) {
+export default function PublishPanel({ draft, adapted, fieldOverrides, covers, masterCover, mediaPaths, onMediaPathsChange }: Props) {
   const [demo, setDemo] = useState(true)
   const [selected, setSelected] = useState<Set<Platform>>(new Set(['douyin', 'xiaohongshu']))
   const [auth, setAuth] = useState<AuthStatus[]>([])
-  const [media, setMedia] = useState<string[]>([])
+  const media = mediaPaths
+  const setMedia = onMediaPathsChange
   const [engineOn, setEngineOn] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const [results, setResults] = useState<Result[]>([])
@@ -115,20 +122,15 @@ export default function PublishPanel({ draft, adapted, fieldOverrides, onMediaPa
     const paths: string[] = []
     for (const f of files) {
       try {
-        const r = await fetch(`${ENGINE}/api/media/upload?name=${encodeURIComponent(f.name)}`, {
-          method: 'POST', body: f,
-        })
-        const data = await r.json()
-        if (data.path) paths.push(data.path as string)
-        else setNote(`素材 ${f.name} 处理失败：${data.error || '未知原因'}`)
+        const asset = await uploadAsset(f, engineOn)
+        paths.push(asset.path)
       } catch (err) {
-        setNote(`素材 ${f.name} 上传失败：${err instanceof Error ? err.message : String(err)}`)
+        setNote(`素材 ${f.name} 处理失败：${err instanceof Error ? err.message : String(err)}`)
       }
     }
     setMedia(paths)
-    onMediaPathsChange?.(paths)
     setUploading(false)
-    if (paths.length) setNote(`素材就绪：${paths.length} 个文件（只在你本机，不上传任何服务器）`)
+    if (paths.length) setNote(`素材就绪：${paths.map(assetName).join('、')}（只在你本机，不上传任何服务器）`)
     e.target.value = ''
   }
 
@@ -182,30 +184,28 @@ export default function PublishPanel({ draft, adapted, fieldOverrides, onMediaPa
     setResults([])
     setNote('')
 
-    // 同一份字段映射：镜像预览显示的值 → 发布时填进 B站 真实后台
-    const biliCtx: FieldContext = { draft, adapted: adapted.bilibili, media, overrides: fieldOverrides }
-    const mapping: MappingPayload = buildMappingPayload(biliCtx)
+    // 每个平台都用自己那张字段映射表：预览里看到的值，就是发布时填进后台的值
+    const idFor = (key: PlatformKey, source: string) =>
+      PLATFORM_SCHEMAS[key].fields.find(f => f.source === source)?.id
+    const splitTags = (v: string) => v.split(/[,，\n]/).map(t => t.trim()).filter(Boolean)
 
-    // 每个平台用它自己适配后的文案 + 选中的素材
     const targets = [...selected].map(p => {
-      const adaptedKey: PlatformKey = p === 'wechat' ? 'channels' : p as PlatformKey
-      const a = adapted[adaptedKey]
+      const key: PlatformKey = p === 'wechat' ? 'channels' : p as PlatformKey
+      const a = adapted[key]
+      const mapping: MappingPayload = buildMappingPayload(
+        { platform: key, draft, adapted: a, media, covers, masterCover, overrides: fieldOverrides[key] || {} },
+        key,
+      )
       const c = {
-        title: a?.title || draft.title,
-        body: a?.body || draft.body,
-        tags: a?.topics || draft.topics,
+        title: mapping[idFor(key, 'adapted.title') || 'title']?.value ?? a?.title ?? draft.title,
+        body: mapping[idFor(key, 'adapted.body') || 'description']?.value ?? a?.body ?? draft.body,
+        tags: mapping[idFor(key, 'adapted.topics') || 'tags']?.value !== undefined
+          ? splitTags(mapping[idFor(key, 'adapted.topics') || 'tags'].value)
+          : (a?.topics || draft.topics),
         media,
         kind: draft.contentType,
       }
-      // 在镜像预览里改过的标题/简介/标签，发布时用改后的值
-      if (p === 'bilibili') {
-        c.title = mapping.title?.value ?? c.title
-        c.body = mapping.description?.value ?? c.body
-        if (mapping.tags?.value !== undefined) {
-          c.tags = mapping.tags.value.split(/[,，\n]/).map(t => t.trim()).filter(Boolean)
-        }
-      }
-      return { platform: p, content: c, ...(p === 'bilibili' ? { mapping } : {}) }
+      return { platform: p, content: c, mapping }
     })
     const content = {
       title: draft.title, body: draft.body, tags: draft.topics,
@@ -391,7 +391,7 @@ export default function PublishPanel({ draft, adapted, fieldOverrides, onMediaPa
 
       {media.length > 0 && (
         <div className="media-list">
-          {media.map((m, i) => <span className="media-chip" key={i} title={m}>{m.split('/').pop()}</span>)}
+          {media.map((m, i) => <span className="media-chip" key={i} title={m}>{assetName(m)}</span>)}
         </div>
       )}
       {!demo && (

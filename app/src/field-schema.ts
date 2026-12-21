@@ -1,22 +1,25 @@
 /**
- * B站创作中心「发布视频」页字段映射表（唯一数据源）
+ * 四平台「发布视频」字段映射表（唯一数据源）
  * ---------------------------------------------------------------
- * 来源：2026-12-21 用户提供的四张真实后台截图（发布页顶部 / 封面制作弹窗 /
- * 基本信息中段 / 页面底部），不是网上抄的规则。
+ * 用法：左边母版只填一次 → 这里定义每个平台有哪些字段、上限、来源和后台定位规则
+ *       → 右边预览按这张表渲染出"这一家实际会发出去什么" → 发布时按同一张表填真实后台。
+ * 不存在第二套翻译，改一处，预览和真发同时生效。
  *
- * 这份表同时被两处使用，避免"预览里看到一套、发布时填另一套"：
- *   1) 右侧「平台预览 · 镜像后台视图」按它渲染字段、计数、必填状态；
- *   2) 一键发布时把「字段值 + 定位规则（选择器）」一起送给本机引擎，
- *      引擎按同一张表把值填进真实后台对应的框。
+ * 数据来源：
+ *   - B站：2026-12-21 用户提供的四张真实后台截图（页面实测）
+ *   - 其余三家：docs/PLATFORM_RULES.md 已确认的官方规则，后台定位规则待扫码后校准
  *
- * 选择器 = 告诉程序"页面里哪个框是标题/简介/标签"的定位描述。
- * B站页面由 React 渲染且常改版，所以每个字段允许多个候选，依次尝试。
+ * 选择器 = 告诉程序"页面里哪个框是标题/简介/封面"的定位描述。
+ * 平台页面常改版，所以每个字段允许多个候选，依次尝试。
  */
+import type { Draft, PlatformKey } from './types'
 
-import type { Draft } from './types'
-
-export type FieldKind = 'text' | 'textarea' | 'tags' | 'select' | 'cover' | 'file' | 'switch' | 'note' | 'action'
-export type FieldSource = 'adapted.title' | 'adapted.body' | 'adapted.topics' | 'media' | 'manual'
+export type FieldKind =
+  | 'text' | 'textarea' | 'tags' | 'select' | 'switch'
+  | 'cover' | 'file' | 'note' | 'action'
+export type FieldSource =
+  | 'adapted.title' | 'adapted.body' | 'adapted.topics'
+  | 'media' | 'cover' | 'draft.location' | 'draft.aiAssisted' | 'manual'
 export type SectionKey = 'upload' | 'basic' | 'extra' | 'submit'
 
 export interface FieldDef {
@@ -34,12 +37,14 @@ export interface FieldDef {
   unit?: string
   /** 页面上的提示文字或需要人工确认的规则 */
   hint?: string
-  /** 下拉可选值（能确认的才写，不确定就留给人工） */
+  /** 下拉可选值 */
   options?: string[]
   /** 真实后台定位规则，按优先级排列 */
   selectors?: string[]
-  /** 这一步必须由本人在后台/弹出的浏览器里选，程序不猜 */
+  /** 程序不猜默认值；但如果用户在预览里亲自选了，仍会被填进后台 */
   manual?: boolean
+  /** 文件类字段：cover = 封面，video = 视频/图片素材 */
+  upload?: 'cover' | 'video'
 }
 
 export interface SectionDef {
@@ -48,32 +53,41 @@ export interface SectionDef {
   description?: string
 }
 
-/** 页面板块顺序（与真实后台一致） */
-export const BILIBILI_SECTIONS: SectionDef[] = [
-  {
-    key: 'upload',
-    title: '发布视频',
-    description: '先传视频，页面显示「上传完成」后才会出现下面填稿件信息的表单；可添加分P、更换视频。',
-  },
-  {
-    key: 'basic',
-    title: '基本设置',
-    description: '带红色星号的是必填项。封面制作弹窗里要同时确认 4:3（首页推荐）和 16:9（个人空间）两种比例。',
-  },
-  {
-    key: 'extra',
-    title: '更多设置',
-    description: '可选设置，多数需要按稿件情况人工判断。',
-  },
+export interface PlatformSchema {
+  key: PlatformKey
+  name: string
+  color: string
+  soft: string
+  /** 该平台推荐封面比例 */
+  coverRatio: string
+  /** 视频要求的一句话说明 */
+  mediaRule: string
+  /** 字段定义是否来自真实后台实测（false = 来自官方规则，后台定位待校准） */
+  calibrated: boolean
+  sections: SectionDef[]
+  fields: FieldDef[]
+}
+
+const SECTIONS_BILI: SectionDef[] = [
+  { key: 'upload', title: '发布视频', description: '先传视频，页面显示「上传完成」后才会出现下面填稿件信息的表单；可添加分P、更换视频。' },
+  { key: 'basic', title: '基本设置', description: '带红色星号的是必填项。封面制作弹窗里要同时确认 4:3（首页推荐）和 16:9（个人空间）两种比例。' },
+  { key: 'extra', title: '更多设置', description: '可选设置，多数需要按稿件情况人工判断。' },
   { key: 'submit', title: '提交', description: '存草稿 / 立即投稿' },
 ]
 
-/** 真实后台的全部字段（顺序即页面从上到下的顺序） */
+const SECTIONS_SIMPLE: SectionDef[] = [
+  { key: 'upload', title: '上传', description: '视频文件与封面都在这里选；选完会立刻同步到下方「一键发布」的素材。' },
+  { key: 'basic', title: '内容信息', description: '标题、正文、话题已按这家平台的规则自动转换，也能在这里直接改。' },
+  { key: 'extra', title: '更多设置', description: '按稿件情况选择，留空的项程序不会替你猜。' },
+  { key: 'submit', title: '提交', description: '预览里不真提交，用下方「一键发布」。' },
+]
+
+/** B站真实后台的全部字段（顺序即页面从上到下的顺序） */
 export const BILIBILI_FIELDS: FieldDef[] = [
   // ===== 发布视频 =====
   {
     id: 'video', label: '视频文件', section: 'upload', kind: 'file', required: true,
-    source: 'media',
+    source: 'media', upload: 'video',
     hint: '网页端 16G 以内、10 小时以内（粉丝≥1000 解锁 64G）；推荐 MP4/MOV/MKV、H.264/H.265 编码、aac 音频',
     selectors: ['input[type="file"][accept*=".mp4"]'],
   },
@@ -84,8 +98,13 @@ export const BILIBILI_FIELDS: FieldDef[] = [
   // ===== 基本设置 =====
   {
     id: 'cover', label: '封面', section: 'basic', kind: 'cover', required: true,
-    source: 'manual', manual: true,
-    hint: '系统推荐封面 / AI 生成；两个比例（4:3 首页推荐、16:9 个人空间）都会展示给观众，可勾「双比例同步改动」；上传封面支持拖拽图片',
+    source: 'cover', upload: 'cover',
+    hint: '系统推荐封面 / AI 生成；4:3 首页推荐、16:9 个人空间两个比例都会展示，可勾「双比例同步改动」',
+    selectors: [
+      'input[type="file"][accept*="image"]',
+      'input[type="file"][accept*=".jpg"]',
+      'input[type="file"][accept*=".png"]',
+    ],
   },
   {
     id: 'title', label: '标题', section: 'basic', kind: 'text', required: true,
@@ -96,23 +115,28 @@ export const BILIBILI_FIELDS: FieldDef[] = [
   {
     id: 'declaration', label: '创作声明', section: 'basic', kind: 'select', required: true,
     source: 'manual', manual: true,
-    hint: '后台占位文字「请选择符合您视频内容的创作声明」，下拉里按稿件实际情况选',
+    options: ['自制', '转载', '二创', 'AI 辅助创作'],
+    hint: '后台占位文字「请选择符合您视频内容的创作声明」，选定后发布时会自动帮你选',
+    selectors: ['input[placeholder*="创作声明"]', '.declaration-select', '[class*="declaration"] input'],
   },
   {
     id: 'category', label: '分区', section: 'basic', kind: 'select', required: true,
     source: 'manual', manual: true,
-    hint: '投递后不能改，选错只能删了重投（截图里当前为 vlog）',
+    options: ['vlog', '生活', '美食', '数码', '知识', '影视', '游戏', '音乐', '动画', '运动', '汽车', '时尚', '娱乐', '资讯'],
+    hint: '投递后不能改，选错只能删了重投；选定后发布时自动选，没选就留给你在浏览器里补',
+    selectors: ['[class*="select-item-cont-inserted"]', '[class*="category"] input', 'input[placeholder*="分区"]'],
   },
   {
     id: 'tags', label: '标签', section: 'basic', kind: 'tags', required: true,
     source: 'adapted.topics', max: 10, unit: '个',
-    hint: '按回车键 Enter 创建标签；后台显示「还可以添加 N 个标签」；下方有推荐标签可直接点选',
+    hint: '按回车键 Enter 创建标签；后台显示「还可以添加 N 个标签」',
     selectors: ['input[placeholder*="标签"]', 'input[class*="tag"]', 'input[placeholder*="话题"]'],
   },
   {
     id: 'activity', label: '参与话题', section: 'basic', kind: 'note',
     source: 'manual', manual: true,
-    hint: '活动话题（如 生活不小野心不大、寻找100个宝藏vlogger、Vlog生活B面 等），可「搜索更多话题」；最多 1 个且投递后不可改',
+    options: ['生活不小野心不大', '寻找100个宝藏vlogger', '舌尖真探事务所', '料理研究所', '了不起的旅行家', 'Vlog生活B面'],
+    hint: '最多 1 个且投递后不可改；没把握就不加',
   },
   {
     id: 'description', label: '简介', section: 'basic', kind: 'textarea',
@@ -122,34 +146,106 @@ export const BILIBILI_FIELDS: FieldDef[] = [
   },
 
   // ===== 更多设置 =====
-  {
-    id: 'scheduled', label: '定时发布', section: 'extra', kind: 'switch',
-    source: 'manual', manual: true,
-    hint: '最早≥5分钟 / 最晚≤15天；花火、预约、互动视频稿件不可修改或取消',
-  },
-  {
-    id: 'collection', label: '加入合集', section: 'extra', kind: 'note',
-    source: 'manual', manual: true,
-    hint: '合集功能用于收集整理系列性稿件；开通需权益中心等级达 Lv2',
-  },
-  {
-    id: 'commercial', label: '商业推广', section: 'extra', kind: 'switch',
-    source: 'manual', manual: true, hint: '勾选「增加商业推广信息」',
-  },
-  {
-    id: 'more', label: '更多设置', section: 'extra', kind: 'note',
-    source: 'manual', manual: true, hint: '含声明与其他高级选项，按稿件情况人工确认',
-  },
+  { id: 'scheduled', label: '定时发布', section: 'extra', kind: 'switch', source: 'manual', manual: true,
+    hint: '最早≥5分钟 / 最晚≤15天；花火、预约、互动视频稿件不可修改或取消' },
+  { id: 'collection', label: '加入合集', section: 'extra', kind: 'note', source: 'manual', manual: true,
+    hint: '合集功能用于收集整理系列性稿件；开通需权益中心等级达 Lv2' },
+  { id: 'commercial', label: '商业推广', section: 'extra', kind: 'switch', source: 'manual', manual: true,
+    hint: '勾选「增加商业推广信息」' },
+  { id: 'more', label: '更多设置', section: 'extra', kind: 'note', source: 'manual', manual: true,
+    hint: '含声明与其他高级选项，按稿件情况人工确认' },
 
   // ===== 提交 =====
   { id: 'saveDraft', label: '存草稿', section: 'submit', kind: 'action', source: 'manual', manual: true },
-  {
-    id: 'submit', label: '立即投稿', section: 'submit', kind: 'action', source: 'manual', manual: true,
-    hint: '页面引导气泡：「信息填写后，就可投稿！不需等待上传完成哦~」',
-  },
+  { id: 'submit', label: '立即投稿', section: 'submit', kind: 'action', source: 'manual', manual: true,
+    hint: '页面引导气泡：「信息填写后，就可投稿！不需等待上传完成哦~」' },
 ]
 
-/** 封面制作弹窗的板块说明（预览里作为提示展示） */
+/** 小红书：视频笔记 */
+const XHS_FIELDS: FieldDef[] = [
+  { id: 'video', label: '视频文件', section: 'upload', kind: 'file', required: true, source: 'media', upload: 'video',
+    hint: '5 分钟以内、MP4/MOV；封面建议 3:4 竖版', selectors: ['input[type="file"][accept*="video"]', 'input[type="file"]'] },
+  { id: 'cover', label: '封面', section: 'upload', kind: 'cover', required: true, source: 'cover', upload: 'cover',
+    hint: '3:4 竖版封面，点击可直接选本机图片', selectors: ['input[type="file"][accept*="image"]', 'input[type="file"]'] },
+  { id: 'title', label: '标题', section: 'basic', kind: 'text', required: true, source: 'adapted.title', max: 20, unit: '字',
+    hint: '超过 20 字会被平台截断', selectors: ['input[placeholder*="标题"]', '[contenteditable="true"][data-placeholder*="标题"]'] },
+  { id: 'description', label: '正文', section: 'basic', kind: 'textarea', source: 'adapted.body', max: 1000, unit: '字',
+    hint: '含话题在内共 1000 字', selectors: ['[contenteditable="true"]', 'textarea'] },
+  { id: 'tags', label: '话题', section: 'basic', kind: 'tags', source: 'adapted.topics', max: 10, unit: '个',
+    hint: '输入后从联想列表点选才算真正带上话题', selectors: ['input[placeholder*="话题"]', '[contenteditable="true"]'] },
+  { id: 'aiDecl', label: 'AI 辅助创作标注', section: 'extra', kind: 'switch', source: 'draft.aiAssisted',
+    hint: '来自母版「用了 AI 辅助创作」开关；平台要求如实标注' },
+  { id: 'location', label: '地理位置', section: 'extra', kind: 'text', source: 'draft.location',
+    hint: '来自母版，可留空', selectors: ['input[placeholder*="位置"]', '[class*="location"] input'] },
+  { id: 'submit', label: '发布笔记', section: 'submit', kind: 'action', source: 'manual', manual: true },
+]
+
+/** 抖音：没有独立标题，作品描述里承载 */
+const DY_FIELDS: FieldDef[] = [
+  { id: 'video', label: '视频文件', section: 'upload', kind: 'file', required: true, source: 'media', upload: 'video',
+    hint: '≤15 分钟、≤4GB，9:16 竖版，MP4/WebM', selectors: ['input[type="file"][accept*="video"]', 'input[type="file"]'] },
+  { id: 'cover', label: '封面', section: 'upload', kind: 'cover', required: true, source: 'cover', upload: 'cover',
+    hint: '9:16 竖版，点击选本机图片', selectors: ['input[type="file"][accept*="image"]', 'input[type="file"]'] },
+  { id: 'description', label: '作品描述', section: 'basic', kind: 'textarea', required: true, source: 'adapted.body', max: 1000, unit: '字',
+    hint: '抖音没有独立标题框，描述开头就是观众看到的第一句', selectors: ['[contenteditable="true"]', 'textarea'] },
+  { id: 'tags', label: '话题', section: 'basic', kind: 'tags', source: 'adapted.topics',
+    hint: '必须从联想气泡点选，直接打字不算带上话题', manual: true,
+    selectors: ['input[placeholder*="话题"]', '[contenteditable="true"]'] },
+  { id: 'location', label: '位置', section: 'extra', kind: 'text', source: 'draft.location',
+    hint: '来自母版，可留空', selectors: ['input[placeholder*="位置"]'] },
+  { id: 'visibility', label: '可见范围', section: 'extra', kind: 'select', source: 'manual', manual: true,
+    options: ['公开', '仅自己', '好友可见'], hint: '没选就用平台默认', selectors: ['[class*="permission"] input', 'input[placeholder*="可见"]'] },
+  { id: 'scheduled', label: '定时发布', section: 'extra', kind: 'switch', source: 'manual', manual: true,
+    hint: '需平台允许的时间范围内' },
+  { id: 'submit', label: '发布', section: 'submit', kind: 'action', source: 'manual', manual: true },
+]
+
+/** 视频号：channels 是界面键，引擎里对应 wechat */
+const CHANNELS_FIELDS: FieldDef[] = [
+  { id: 'video', label: '视频文件', section: 'upload', kind: 'file', required: true, source: 'media', upload: 'video',
+    hint: '电脑端 3 秒–8 小时、≤2GB，16:9 或 9:16', selectors: ['input[type="file"][accept*="video"]', 'input[type="file"]'] },
+  { id: 'cover', label: '封面', section: 'upload', kind: 'cover', required: true, source: 'cover', upload: 'cover',
+    hint: '16:9 或 9:16，点击选本机图片', selectors: ['input[type="file"][accept*="image"]', 'input[type="file"]'] },
+  { id: 'caption', label: '配文', section: 'basic', kind: 'textarea', required: true, source: 'adapted.body', max: 1000, unit: '字',
+    hint: '超过 3 行会被折叠', selectors: ['[contenteditable="true"]', 'textarea'] },
+  { id: 'tags', label: '话题', section: 'basic', kind: 'tags', source: 'adapted.topics',
+    hint: '话题格式 #xx#', selectors: ['[contenteditable="true"]', 'input[placeholder*="话题"]'] },
+  { id: 'location', label: '位置', section: 'extra', kind: 'text', source: 'draft.location',
+    hint: '来自母版，可留空', selectors: ['input[placeholder*="位置"]'] },
+  { id: 'original', label: '原创声明', section: 'extra', kind: 'switch', source: 'manual', manual: true,
+    hint: '按稿件实际情况勾选' },
+  { id: 'activity', label: '活动 / 合集', section: 'extra', kind: 'note', source: 'manual', manual: true,
+    hint: '按稿件情况人工选择' },
+  { id: 'submit', label: '发表', section: 'submit', kind: 'action', source: 'manual', manual: true },
+]
+
+export const PLATFORM_SCHEMAS: Record<PlatformKey, PlatformSchema> = {
+  xiaohongshu: {
+    key: 'xiaohongshu', name: '小红书', color: '#ff2e4d', soft: '#fff0f2',
+    coverRatio: '3:4 竖版', mediaRule: '5 分钟内 · MP4/MOV',
+    calibrated: false, sections: SECTIONS_SIMPLE, fields: XHS_FIELDS,
+  },
+  douyin: {
+    key: 'douyin', name: '抖音', color: '#161823', soft: '#f0f0f2',
+    coverRatio: '9:16 竖版', mediaRule: '≤15 分钟 · ≤4GB · MP4/WebM',
+    calibrated: false, sections: SECTIONS_SIMPLE, fields: DY_FIELDS,
+  },
+  bilibili: {
+    key: 'bilibili', name: 'B站', color: '#00a1d6', soft: '#eaf7fd',
+    coverRatio: '4:3 + 16:9 双比例', mediaRule: '16G / 10 小时内 · MP4/MOV/MKV',
+    calibrated: true, sections: SECTIONS_BILI, fields: BILIBILI_FIELDS,
+  },
+  channels: {
+    key: 'channels', name: '视频号', color: '#07c160', soft: '#eafaf0',
+    coverRatio: '16:9 或 9:16', mediaRule: '3 秒–8 小时 · ≤2GB',
+    calibrated: false, sections: SECTIONS_SIMPLE, fields: CHANNELS_FIELDS,
+  },
+}
+
+/** 兼容旧引用的两个别名 */
+export const BILIBILI_SECTIONS = SECTIONS_BILI
+
+/** 封面制作弹窗的板块说明（B站预览里作为提示展示） */
 export const COVER_PANEL = {
   title: '封面制作',
   tabs: ['智能（AI 智能生成封面）', '模版', '文字', '贴纸', '滤镜'],
@@ -158,12 +254,34 @@ export const COVER_PANEL = {
   features: ['配置封面遇到问题？', '上传封面（拖拽图片或点击上传）', '4:3 封面预览（首页推荐 / 个人空间）'],
 }
 
-/** 输入上下文：母版 + 该平台适配结果 + 已选素材 + 用户在镜像预览里的覆盖值 */
+/** 输入上下文：母版 + 该平台适配结果 + 已选素材/封面 + 用户在预览里改过的值 */
 export interface FieldContext {
+  /** 当前平台；不传时按 B站 处理（兼容旧测试） */
+  platform?: PlatformKey
   draft: Draft
   adapted: { title: string; body: string; topics: string[] }
+  /** 视频/图片素材的绝对路径 */
   media: string[]
+  /** 各平台单独选的封面绝对路径（优先于母版封面） */
+  covers?: Record<string, string>
+  /** 左边母版选的封面：一次选好，自动映射到四个平台 */
+  masterCover?: string
+  /** 当前平台里用户手改过的字段值（覆盖母版映射） */
   overrides: Record<string, string>
+}
+
+/** 取某平台最终会用的封面：平台单独选过就用它，否则用母版封面 */
+export function coverPathOf(ctx: FieldContext): string {
+  const key = ctx.platform || 'bilibili'
+  return ctx.covers?.[key] || ctx.masterCover || ''
+}
+
+/** 封面是从母版映射来的，还是这个平台另选的 */
+export function coverSourceOf(ctx: FieldContext): 'master' | 'platform' | 'none' {
+  const key = ctx.platform || 'bilibili'
+  if (ctx.covers?.[key]) return 'platform'
+  if (ctx.masterCover) return 'master'
+  return 'none'
 }
 
 /** 取一个字段当前该显示 / 该填进后台的值（覆盖值优先） */
@@ -177,12 +295,26 @@ export function resolveFieldValue(field: FieldDef, ctx: FieldContext): string {
       const p = ctx.media[0]
       return p ? p.split('/').pop() || p : ''
     }
+    case 'cover': {
+      const p = coverPathOf(ctx)
+      return p ? p.split('/').pop() || p : ''
+    }
+    case 'draft.location': return ctx.draft.location
+    case 'draft.aiAssisted': return ctx.draft.aiAssisted ? '开' : ''
     default: return ''
   }
 }
 
+/** 文件类字段的真实绝对路径（发布时用，预览只用文件名显示） */
+export function resolveFieldPath(field: FieldDef, ctx: FieldContext): string {
+  if (field.upload === 'cover') return coverPathOf(ctx)
+  if (field.upload === 'video') return ctx.media[0] || ''
+  return ''
+}
+
 /** 字段值是否为空（用于必填项状态） */
 export function fieldFilled(field: FieldDef, ctx: FieldContext): boolean {
+  if (field.kind === 'cover' || field.kind === 'file') return !!resolveFieldPath(field, ctx)
   return resolveFieldValue(field, ctx).trim().length > 0
 }
 
@@ -202,21 +334,26 @@ export interface MappingEntry {
   kind: FieldKind
   selectors?: string[]
   required?: boolean
+  /** 程序不猜默认值 */
   manual?: boolean
+  /** 用户在预览里亲自填过，可以自动填进后台 */
+  userSet?: boolean
 }
 export type MappingPayload = Record<string, MappingEntry>
 
 /** 把同一张表打包成发布请求的一部分，引擎照着填真实后台 */
-export function buildMappingPayload(ctx: FieldContext): MappingPayload {
+export function buildMappingPayload(ctx: FieldContext, platform: PlatformKey = ctx.platform || 'bilibili'): MappingPayload {
   const out: MappingPayload = {}
-  for (const f of BILIBILI_FIELDS) {
+  for (const f of PLATFORM_SCHEMAS[platform].fields) {
     if (f.kind === 'note' || f.kind === 'action') continue
+    const isFile = f.kind === 'cover' || f.kind === 'file'
     out[f.id] = {
-      value: resolveFieldValue(f, ctx),
+      value: isFile ? resolveFieldPath(f, ctx) : resolveFieldValue(f, ctx),
       kind: f.kind,
       selectors: f.selectors,
       required: f.required,
       manual: f.manual,
+      userSet: ctx.overrides[f.id] !== undefined,
     }
   }
   return out

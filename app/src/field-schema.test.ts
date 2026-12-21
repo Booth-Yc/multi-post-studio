@@ -3,8 +3,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { defaultDraft, adapt } from './adapter'
 import {
-  BILIBILI_FIELDS, BILIBILI_SECTIONS, buildMappingPayload,
-  fieldCounter, fieldFilled, resolveFieldValue,
+  BILIBILI_FIELDS, BILIBILI_SECTIONS, PLATFORM_SCHEMAS, buildMappingPayload,
+  coverPathOf, coverSourceOf, fieldCounter, fieldFilled, resolveFieldPath, resolveFieldValue,
 } from './field-schema'
 import type { FieldContext } from './field-schema'
 
@@ -63,4 +63,70 @@ test('发布映射与预览显示的是同一份值，且带定位规则', () =>
   // 纯提示/按钮不进映射，不会被误填
   assert.equal(m.saveDraft, undefined)
   assert.equal(m.more, undefined)
+})
+
+test('四个平台各有自己的字段表，字段来源都指向母版或本机素材', () => {
+  for (const key of ['xiaohongshu', 'douyin', 'bilibili', 'channels'] as const) {
+    const s = PLATFORM_SCHEMAS[key]
+    assert.ok(s.fields.length >= 6, `${key} 字段太少`)
+    assert.equal(new Set(s.fields.map(f => f.id)).size, s.fields.length, `${key} 字段 id 重复`)
+    assert.ok(s.fields.some(f => f.kind === 'cover'), `${key} 缺封面字段`)
+    assert.ok(s.fields.some(f => f.kind === 'file'), `${key} 缺视频字段`)
+    for (const f of s.fields) assert.ok(s.sections.some(x => x.key === f.section))
+    // 每个平台都能独立打包映射，值来自该平台适配结果
+    const c: FieldContext = {
+      platform: key, draft: defaultDraft(), adapted: adapt(defaultDraft()).platforms[key],
+      media: [], covers: {}, overrides: {},
+    }
+    const m = buildMappingPayload(c, key)
+    assert.ok(m.title || m.description || m.caption)
+  }
+  assert.equal(PLATFORM_SCHEMAS.bilibili.calibrated, true)
+  assert.equal(PLATFORM_SCHEMAS.douyin.calibrated, false)
+})
+
+test('封面按平台隔离，选好的路径会进发布映射', () => {
+  const draft = defaultDraft()
+  const base: FieldContext = {
+    platform: 'bilibili', draft, adapted: adapt(draft).platforms.bilibili,
+    media: ['/tmp/视频.mp4'], covers: { bilibili: '/tmp/B站封面.png', douyin: '/tmp/抖音封面.jpg' },
+    overrides: {},
+  }
+  assert.equal(coverPathOf(base), '/tmp/B站封面.png')
+  const coverField = BILIBILI_FIELDS.find(f => f.kind === 'cover')!
+  assert.equal(resolveFieldValue(coverField, base), 'B站封面.png')
+  assert.equal(resolveFieldPath(coverField, base), '/tmp/B站封面.png')
+  assert.equal(fieldFilled(coverField, base), true)
+  assert.equal(buildMappingPayload(base).cover.value, '/tmp/B站封面.png')
+
+  const dy: FieldContext = { ...base, platform: 'douyin', adapted: adapt(draft).platforms.douyin }
+  assert.equal(buildMappingPayload(dy, 'douyin').cover.value, '/tmp/抖音封面.jpg')
+})
+
+test('母版封面自动映射到没单独选封面的平台，单独选过的优先', () => {
+  const draft = defaultDraft()
+  const base: FieldContext = {
+    platform: 'bilibili', draft, adapted: adapt(draft).platforms.bilibili,
+    media: [], covers: {}, masterCover: '/tmp/母版封面.png', overrides: {},
+  }
+  assert.equal(coverPathOf(base), '/tmp/母版封面.png')
+  assert.equal(coverSourceOf(base), 'master')
+  assert.equal(buildMappingPayload(base).cover.value, '/tmp/母版封面.png')
+  const dy = { ...base, platform: 'douyin' as const, adapted: adapt(draft).platforms.douyin }
+  assert.equal(buildMappingPayload(dy, 'douyin').cover.value, '/tmp/母版封面.png')
+  const own = { ...base, covers: { bilibili: '/tmp/B站专属.jpg' } }
+  assert.equal(coverSourceOf(own), 'platform')
+  assert.equal(buildMappingPayload(own).cover.value, '/tmp/B站专属.jpg')
+})
+
+test('预览里亲自选过的人工项带 userSet，发布时才会自动填', () => {
+  const c = ctx()
+  const auto = buildMappingPayload(c)
+  assert.equal(auto.declaration.userSet, false)
+  assert.equal(auto.declaration.manual, true)
+  const picked = { ...c, overrides: { declaration: '自制', category: 'vlog' } }
+  const m = buildMappingPayload(picked)
+  assert.equal(m.declaration.userSet, true)
+  assert.equal(m.declaration.value, '自制')
+  assert.equal(m.category.value, 'vlog')
 })

@@ -125,6 +125,19 @@
 .field input::placeholder, .field textarea::placeholder { color: var(--text-3); }
 .topics-input { min-height: 54px; }
 
+/* ===== 母版封面：选一次，四平台共用 ===== */
+.master-cover-pick {
+  width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;
+  border: 1.5px dashed var(--border); border-radius: var(--radius-sm, 12px);
+  background: var(--surface-2); color: var(--text-2);
+  padding: 14px; font-size: 12.5px; transition: all .2s var(--ease);
+}
+.master-cover-pick:hover { border-color: var(--accent, #00a1d6); color: var(--text); background: var(--surface); }
+.mcp-plus { font-size: 18px; line-height: 1; }
+.mcp-hint { color: var(--text-3); font-size: 11px; margin-top: 6px; line-height: 1.5; }
+.mcp-note { color: var(--text-2); font-size: 11px; margin-top: 6px; line-height: 1.5; }
+.mcp-remove { background: none; border: none; color: var(--text-3); font-size: 11px; padding: 4px 0; text-decoration: underline; }
+
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .segmented {
   display: flex; gap: 3px;

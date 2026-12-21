@@ -2,12 +2,17 @@ import { useEffect, useMemo, useState } from 'react'
 import { adapt, defaultDraft, PLATFORM_ORDER, charCount } from './adapter'
 import type { Draft, PlatformKey, PlatformResult } from './types'
 import PublishPanel from './PublishPanel'
-import BilibiliMirror from './BilibiliMirror'
+import PlatformMirror from './PlatformMirror'
+import type { PickedAsset } from './media-upload'
+import { assetName, engineOnline, thumbnailDataUrl, uploadAsset } from './media-upload'
 import type { FieldContext } from './field-schema'
 import './App.css'
 
 const STORAGE_KEY = 'multipost-draft-v1'
-const OVERRIDE_KEY = 'multipost-bili-overrides-v1'
+const OVERRIDE_KEY = 'multipost-field-overrides-v2'
+const COVER_KEY = 'multipost-covers-v1'
+const MASTER_COVER_KEY = 'multipost-master-cover-v1'
+const MASTER_THUMB_KEY = 'multipost-master-thumb-v1'
 
 // 平台主题色（CSS 变量，配合浅色/深色都好看）
 const PLATFORM_META: Record<PlatformKey, { icon: string; color: string; soft: string }> = {
@@ -25,12 +30,31 @@ function loadDraft(): Draft {
   return defaultDraft()
 }
 
-function loadOverrides(): Record<string, string> {
+/** 每个平台单独存"在预览里改过的字段"，互不影响 */
+type PlatformOverrides = Record<PlatformKey, Record<string, string>>
+
+function loadOverrides(): PlatformOverrides {
+  const empty = (): PlatformOverrides => ({ xiaohongshu: {}, douyin: {}, bilibili: {}, channels: {} })
   try {
     const raw = localStorage.getItem(OVERRIDE_KEY)
-    if (raw) return JSON.parse(raw) as Record<string, string>
+    if (raw) return { ...empty(), ...JSON.parse(raw) as PlatformOverrides }
+    // 兼容旧版只存 B站 的格式
+    const old = localStorage.getItem('multipost-bili-overrides-v1')
+    if (old) return { ...empty(), bilibili: JSON.parse(old) as Record<string, string> }
   } catch { /* 坏了就当没改过 */ }
+  return empty()
+}
+
+function loadCovers(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(COVER_KEY)
+    if (raw) return JSON.parse(raw) as Record<string, string>
+  } catch { /* 忽略 */ }
   return {}
+}
+
+function loadMasterCover(): string {
+  try { return localStorage.getItem(MASTER_COVER_KEY) || '' } catch { return '' }
 }
 
 function App() {
@@ -38,15 +62,31 @@ function App() {
   const [activeTab, setActiveTab] = useState<PlatformKey>('xiaohongshu')
   const [copied, setCopied] = useState<string>('')
   const [saved, setSaved] = useState(false)
-  // B站 镜像预览里直接改过的字段值（覆盖母版映射），只存本机
-  const [biliOverrides, setBiliOverrides] = useState<Record<string, string>>(loadOverrides)
-  const [mirror, setMirror] = useState(true)
-  // 发布面板选中的素材，回传给镜像预览显示"上传完成"的文件名
+  // 各平台预览里直接改过的字段值（覆盖母版映射），只存本机
+  const [fieldOverrides, setFieldOverrides] = useState<PlatformOverrides>(loadOverrides)
+  // 各平台单独选的封面路径 + 共用的视频/图片素材路径，是预览和发布的共同真源
+  const [covers, setCovers] = useState<Record<string, string>>(loadCovers)
+  const [masterCover, setMasterCover] = useState<string>(loadMasterCover)
+  const [masterThumb, setMasterThumb] = useState(() => {
+    try { return localStorage.getItem(MASTER_THUMB_KEY) || '' } catch { return '' }
+  })
+  const [masterCoverNote, setMasterCoverNote] = useState('')
   const [mediaPaths, setMediaPaths] = useState<string[]>([])
+  const [mirror, setMirror] = useState(true)
 
   useEffect(() => {
-    localStorage.setItem(OVERRIDE_KEY, JSON.stringify(biliOverrides))
-  }, [biliOverrides])
+    localStorage.setItem(OVERRIDE_KEY, JSON.stringify(fieldOverrides))
+  }, [fieldOverrides])
+  useEffect(() => {
+    localStorage.setItem(COVER_KEY, JSON.stringify(covers))
+  }, [covers])
+  useEffect(() => {
+    localStorage.setItem(MASTER_COVER_KEY, masterCover)
+    if (!masterCover) localStorage.removeItem(MASTER_THUMB_KEY)
+  }, [masterCover])
+  useEffect(() => {
+    if (masterThumb) localStorage.setItem(MASTER_THUMB_KEY, masterThumb)
+  }, [masterThumb])
 
   // 每次改动自动存本机（不上传任何服务器）
   useEffect(() => {
@@ -58,14 +98,47 @@ function App() {
 
   const result = useMemo(() => adapt(draft), [draft])
   const active: PlatformResult = result.platforms[activeTab]
-  // 同一份上下文喂给"镜像预览"和"发布时填后台"
-  const biliCtx: FieldContext = {
-    draft, adapted: result.platforms.bilibili, media: mediaPaths, overrides: biliOverrides,
+  // 同一份上下文喂给"平台预览"和"发布时填后台"，四个平台共用一套逻辑
+  const ctx: FieldContext = {
+    platform: activeTab,
+    draft,
+    adapted: result.platforms[activeTab],
+    media: mediaPaths,
+    covers,
+    masterCover,
+    overrides: fieldOverrides[activeTab] || {},
   }
-  const showMirror = activeTab === 'bilibili' && mirror
+  const showMirror = mirror
 
   const update = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setDraft(d => ({ ...d, [key]: value }))
+  }
+
+  /** 预览里选了封面/视频：更新本机路径，发布面板会用同一份 */
+  const onAssetSelected = (kind: 'cover' | 'video', asset: PickedAsset) => {
+    if (kind === 'cover') {
+      setCovers(prev => ({ ...prev, [activeTab]: asset.path }))
+    } else {
+      setMediaPaths(asset.path ? [asset.path] : [])
+    }
+  }
+
+  /** 左边母版选封面：一次选好，四个平台默认都用它 */
+  const pickMasterCover = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0]
+    if (!f) return
+    try {
+      const on = await engineOnline()
+      const asset = await uploadAsset(f, on)
+      setMasterCover(asset.path)
+      setMasterThumb(await thumbnailDataUrl(f).catch(() => ''))
+      setMasterCoverNote(on
+        ? `已选母版封面：${assetName(asset.path)}，四个平台默认都用它；哪家比例不合，可在右边单独换。`
+        : `已在本地预览：${assetName(asset.path)}。正式发布需先启动引擎再重选一次。`)
+    } catch (err) {
+      setMasterCoverNote(`封面处理失败：${err instanceof Error ? err.message : String(err)}`)
+    }
+    e.target.value = ''
   }
 
   const handleCopy = async (text: string, label: string) => {
@@ -148,6 +221,21 @@ function App() {
             />
           </label>
 
+          {/* 母版封面：选一次，四个平台默认共用 */}
+          <div className="field">
+            <span className="field-label">母版封面 <em>{masterCover ? assetName(masterCover) : '未选'}</em></span>
+            <button className="master-cover-pick" onClick={() => document.getElementById('master-cover-input')?.click()}>
+              <span className="mcp-plus">＋</span>
+              <span>{masterCover ? '更换封面' : '选择一张封面图片'}</span>
+            </button>
+            <input id="master-cover-input" type="file" accept="image/*" hidden onChange={pickMasterCover} />
+            <div className="mcp-hint">选好会自动映射到右边四个平台；各家比例不同，也能在预览里单独换一张。</div>
+            {masterCover && (
+              <button className="mcp-remove" onClick={() => { setMasterCover(''); setMasterThumb(''); setMasterCoverNote('已移除母版封面') }}>移除母版封面</button>
+            )}
+            {masterCoverNote && <div className="mcp-note">{masterCoverNote}</div>}
+          </div>
+
           {/* 内容类型与参数 */}
           <div className="field-row">
             <div className="field">
@@ -207,15 +295,13 @@ function App() {
           <div className="panel-head">
             <div>
               <h2>平台预览</h2>
-              <p className="sub">{showMirror ? '镜像真实后台：填好什么，就往后台填什么' : '自动适配结果，可直接复制去发布'}</p>
+              <p className="sub">{showMirror ? '母版自动映射到各家发布页，看到什么就填什么' : '自动适配结果，可直接复制去发布'}</p>
             </div>
-            {activeTab === 'bilibili' && (
-              <label className="mirror-switch" title="按 B站创作中心发布页的真实板块和字段展示">
-                <input type="checkbox" checked={mirror} onChange={e => setMirror(e.target.checked)} />
-                <span className="track" />
-                <span>镜像后台</span>
-              </label>
-            )}
+            <label className="mirror-switch" title="按各平台发布页的字段展示，并可直接改值、选封面">
+              <input type="checkbox" checked={mirror} onChange={e => setMirror(e.target.checked)} />
+              <span className="track" />
+              <span>映射预览</span>
+            </label>
           </div>
 
           {/* 平台切换标签 */}
@@ -237,7 +323,7 @@ function App() {
             })}
           </div>
 
-          {/* 当前平台卡片：B站 可切成"镜像后台"视图，其余平台保持简洁视图 */}
+          {/* 当前平台：映射预览（默认）/ 简洁适配结果 */}
           {!showMirror && (
           <div className="result-card" style={{ '--accent': PLATFORM_META[activeTab].color, '--accent-soft': PLATFORM_META[activeTab].soft } as React.CSSProperties}>
             <div className="result-head">
@@ -299,11 +385,16 @@ function App() {
           )}
 
           {showMirror && (
-            <BilibiliMirror
-              ctx={biliCtx}
-              warnings={active.warnings}
-              onOverride={(id, value) => setBiliOverrides(prev => ({ ...prev, [id]: value }))}
-              onClear={() => setBiliOverrides({})}
+            <PlatformMirror
+              platform={activeTab}
+              ctx={ctx}
+              result={active}
+              masterThumb={masterThumb}
+              onOverride={(id, value) => setFieldOverrides(prev => ({
+                ...prev, [activeTab]: { ...prev[activeTab], [id]: value },
+              }))}
+              onClear={() => setFieldOverrides(prev => ({ ...prev, [activeTab]: {} }))}
+              onAssetSelected={onAssetSelected}
             />
           )}
         </section>
@@ -313,7 +404,10 @@ function App() {
       <PublishPanel
         draft={draft}
         adapted={result.platforms}
-        fieldOverrides={biliOverrides}
+        fieldOverrides={fieldOverrides}
+        covers={covers}
+        masterCover={masterCover}
+        mediaPaths={mediaPaths}
         onMediaPathsChange={setMediaPaths}
       />
 

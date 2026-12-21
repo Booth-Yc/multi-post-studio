@@ -27,6 +27,8 @@ export interface FieldMappingEntry {
   required?: boolean;
   /** 需要人工在后台确认，程序不自动填 */
   manual?: boolean;
+  /** 用户在预览里亲自选过，可以自动填进后台 */
+  userSet?: boolean;
 }
 
 export type FieldMapping = Record<string, FieldMappingEntry>;
