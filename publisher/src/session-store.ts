@@ -111,6 +111,23 @@ export function listSessions(): Array<{ platform: Platform; account: string; cre
     .filter((x): x is { platform: Platform; account: string; createdAt: string } => x !== null);
 }
 
+/**
+ * 本机登录态"健康检查"：只看加密文件里的 cookie 数量与是否过期，不联网、不碰平台。
+ * 用来区分"本机存了文件"和"这个登录态真的还能用"——测试造的空会话不会被误当成已授权。
+ */
+export function sessionHealth(platform: Platform, account = 'default') {
+  const state = loadSession(platform, account) as { cookies?: Array<{ domain?: string; expires?: number }> } | null;
+  const cookies = Array.isArray(state?.cookies) ? state!.cookies! : [];
+  const now = Date.now() / 1000;
+  const valid = cookies.filter(c => !c.expires || c.expires < 0 || c.expires > now);
+  return {
+    cookieCount: cookies.length,
+    validCount: valid.length,
+    expired: cookies.length > 0 && valid.length === 0,
+    usable: valid.length > 0,
+  };
+}
+
 /** 存储目录位置（供界面显示，证明文件在本机） */
 export function storageInfo() {
   return { dir: SESSION_DIR, keyFile: KEY_FILE };

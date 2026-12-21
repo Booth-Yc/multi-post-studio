@@ -17,6 +17,10 @@ const PLATFORMS: Array<{ key: Platform; name: string; icon: string; color: strin
 interface AuthStatus {
   platform: Platform
   authorized: boolean
+  /** 加密文件里还有未过期的登录凭证（比"文件存在"更可信） */
+  usable?: boolean
+  expired?: boolean
+  validCount?: number
 }
 
 interface Result {
@@ -43,6 +47,11 @@ export default function PublishPanel({ draft, adapted }: Props) {
   const [publishing, setPublishing] = useState(false)
   const [results, setResults] = useState<Result[]>([])
   const [note, setNote] = useState('')
+  const [loginPending, setLoginPending] = useState<Platform | null>(null)
+  const [pauseFirst, setPauseFirst] = useState(true)
+  const [calibrating, setCalibrating] = useState<Platform | null>(null)
+  const [manualPath, setManualPath] = useState('')
+  const [uploading, setUploading] = useState(false)
 
   // 探测引擎是否启动，并拉取授权状态
   const refresh = async () => {
@@ -51,10 +60,11 @@ export default function PublishPanel({ draft, adapted }: Props) {
       const data = await r.json()
       setAuth(data.status || [])
       setEngineOn(true)
-      setNote('')
+      return true
     } catch {
       setEngineOn(false)
       setAuth(PLATFORMS.map(p => ({ platform: p.key, authorized: false })))
+      return false
     }
   }
   useEffect(() => { refresh() }, [])
@@ -62,22 +72,62 @@ export default function PublishPanel({ draft, adapted }: Props) {
   const toggle = (p: Platform) => {
     setSelected(prev => {
       const next = new Set(prev)
-      next.has(p) ? next.delete(p) : next.add(p)
+      if (next.has(p)) next.delete(p)
+      else next.add(p)
       return next
     })
   }
 
-  const pickMedia = async () => {
-    // 桌面版用 Tauri 的对话框；浏览器里退化为 input（见下方隐藏 input）
+  const pickMedia = () => {
     ;(document.getElementById('media-input') as HTMLInputElement)?.click()
   }
 
-  const onMediaChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []).map(f => (f as File & { path?: string }).path || f.name)
-    setMedia(files)
+  /**
+   * 选完文件后把文件本体送到本机引擎，换回真实绝对路径。
+   * 桌面窗口里的文件框只给文件名，浏览器自动化上传必须用完整路径。
+   */
+  const onMediaChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || [])
+    if (!files.length) return
+    if (!engineOn) {
+      setMedia(files.map(f => f.name))
+      setNote('引擎未启动：只拿到了文件名，真发前请启动引擎并重新选一次素材（演示模式不受影响）。')
+      return
+    }
+    setUploading(true)
+    setNote('正在把素材放到本机引擎目录…')
+    const paths: string[] = []
+    for (const f of files) {
+      try {
+        const r = await fetch(`${ENGINE}/api/media/upload?name=${encodeURIComponent(f.name)}`, {
+          method: 'POST', body: f,
+        })
+        const data = await r.json()
+        if (data.path) paths.push(data.path as string)
+        else setNote(`素材 ${f.name} 处理失败：${data.error || '未知原因'}`)
+      } catch (err) {
+        setNote(`素材 ${f.name} 上传失败：${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+    setMedia(paths)
+    setUploading(false)
+    if (paths.length) setNote(`素材就绪：${paths.length} 个文件（只在你本机，不上传任何服务器）`)
+    e.target.value = ''
   }
 
-  const authorized = (p: Platform) => auth.find(a => a.platform === p)?.authorized || false
+  const addManualPath = () => {
+    const p = manualPath.trim().replace(/^['"]|['"]$/g, '')
+    if (!p) return
+    setMedia(prev => [...prev, p])
+    setManualPath('')
+    setNote('已添加素材路径（请确保文件确实存在）')
+  }
+
+  /** 只有"文件在 + 里面还有有效凭证"才算已授权，避免测试遗留的空会话误导 */
+  const authOk = (p: Platform) => {
+    const a = auth.find(x => x.platform === p)
+    return a ? (a.usable ?? a.authorized) : false
+  }
 
   // 纯本地演示：引擎未启动时，在浏览器/WebView 内模拟逐个平台发布，桌面版双击即可用
   const localPublish = async () => {
@@ -98,12 +148,11 @@ export default function PublishPanel({ draft, adapted }: Props) {
   const doPublish = async () => {
     if (selected.size === 0) { setNote('请先勾选至少一个平台'); return }
     if (!engineOn) {
-      // 演示模式下引擎没启动也能玩：纯前端模拟
       if (demo) { await localPublish(); return }
-      setNote('发布引擎未启动。请在终端运行 npm run start（publisher 目录），或打开演示模式。'); return
+      setNote('发布引擎未启动。请在终端运行 ./start.sh（项目根目录），或打开演示模式。'); return
     }
     if (!demo) {
-      const unauth = [...selected].filter(p => !authorized(p))
+      const unauth = [...selected].filter(p => !authOk(p))
       if (unauth.length) {
         setNote(`这些平台还没授权：${unauth.map(p => PLATFORMS.find(x => x.key === p)?.name).join('、')}。请先授权，或打开演示模式。`)
         return
@@ -116,7 +165,6 @@ export default function PublishPanel({ draft, adapted }: Props) {
 
     // 每个平台用它自己适配后的文案 + 选中的素材
     const targets = [...selected].map(p => {
-      // 引擎平台键 → 界面适配键
       const adaptedKey: PlatformKey = p === 'wechat' ? 'channels' : p as PlatformKey
       const a = adapted[adaptedKey]
       return {
@@ -130,7 +178,6 @@ export default function PublishPanel({ draft, adapted }: Props) {
         },
       }
     })
-    // 全局兜底内容（引擎要求必填）
     const content = {
       title: draft.title, body: draft.body, tags: draft.topics,
       media, kind: draft.contentType,
@@ -143,13 +190,15 @@ export default function PublishPanel({ draft, adapted }: Props) {
         body: JSON.stringify({
           content,
           targets,
-          options: demo ? { mockBaseUrl: MOCK, headless: true, jitterMs: [400, 800], retries: 0 } : {},
+          options: demo
+            ? { mockBaseUrl: MOCK, headless: true, jitterMs: [400, 800], retries: 0 }
+            : { pauseBeforeSubmit: pauseFirst, pauseMs: 8000 },
         }),
       })
       const report = await r.json()
       if (report.error) { setNote(`发布出错：${report.error}`); return }
       setResults(report.results || [])
-      setNote(`完成：成功 ${report.succeeded} 个，失败 ${report.failed} 个${demo ? '（演示模式，未真发到平台）' : ''}`)
+      setNote(`完成：成功 ${report.succeeded} 个，失败 ${report.failed} 个${demo ? '（演示模式，未真发到平台）' : '（真实发布，结果请到平台创作中心复核）'}`)
     } catch (e) {
       setNote(`连接引擎失败：${e instanceof Error ? e.message : String(e)}`)
     } finally {
@@ -157,6 +206,7 @@ export default function PublishPanel({ draft, adapted }: Props) {
     }
   }
 
+  /** 打开有头浏览器让用户本人扫码；不自动保存，避免"没扫码却显示已授权" */
   const startLogin = async (p: Platform) => {
     try {
       const r = await fetch(`${ENGINE}/api/login/start`, {
@@ -164,17 +214,50 @@ export default function PublishPanel({ draft, adapted }: Props) {
         body: JSON.stringify({ platform: p }),
       })
       const data = await r.json()
-      setNote(data.message || '已打开登录页')
-      // 用户扫码后由外部确认；这里用轮询模拟"保存授权"触发
-      setTimeout(async () => {
-        await fetch(`${ENGINE}/api/login/save`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ platform: p }),
-        })
-        refresh()
-      }, 12000)
+      if (data.error) { setNote(`打开登录页失败：${data.error}`); return }
+      setLoginPending(p)
+      setNote(`已打开 ${PLATFORMS.find(x => x.key === p)?.name} 登录页。请在新窗口里扫码登录，看到"登录成功 / 进入创作中心"后，再点下面的「我已登录，保存授权」。`)
     } catch {
       setNote('引擎未启动，无法授权')
+    }
+  }
+
+  const saveLogin = async () => {
+    if (!loginPending) return
+    try {
+      const r = await fetch(`${ENGINE}/api/login/save`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platform: loginPending }),
+      })
+      const data = await r.json()
+      await refresh()
+      setNote(data.ok ? '授权已加密保存到本机。建议接着点「检测页面元素」核对投稿页。' : `保存失败：${data.error}`)
+      setLoginPending(null)
+    } catch {
+      setNote('保存授权失败，请重试')
+    }
+  }
+
+  /** 只读投稿页元素，绝不点提交、不传文件 */
+  const doCalibrate = async (p: Platform) => {
+    setCalibrating(p)
+    setNote('正在打开投稿页读取页面元素（只查看，不发布任何内容）…')
+    try {
+      const r = await fetch(`${ENGINE}/api/calibrate`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platform: p }),
+      })
+      const d = await r.json()
+      if (d.error) { setNote(`检测失败：${d.error}`); return }
+      setNote(
+        `检测完成 · ${PLATFORMS.find(x => x.key === p)?.name}：${d.loggedIn ? '登录态有效' : '未登录（可能被跳到登录页，请重新授权）'}\n` +
+        `页面：${d.url}\n输入框 ${d.inputs?.length || 0} 个 / 按钮 ${d.buttons?.length || 0} 个 / 关键提示 ${d.hints?.length || 0} 处` +
+        (d.screenshot ? `\n截图：${d.screenshot}` : '')
+      )
+    } catch (e) {
+      setNote(`检测失败：${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setCalibrating(null)
     }
   }
 
@@ -186,7 +269,14 @@ export default function PublishPanel({ draft, adapted }: Props) {
           <p className="sub">勾选平台，填一次内容，同时发布</p>
         </div>
         <label className="demo-switch" title="演示模式用本地模拟后台，不碰真实账号">
-          <input type="checkbox" checked={demo} onChange={e => setDemo(e.target.checked)} />
+          <input type="checkbox" checked={demo} onChange={e => {
+            const next = e.target.checked
+            setDemo(next)
+            if (!next) {
+              setSelected(new Set())
+              setNote('已切到真实发布：为安全起见清空了平台勾选。请只勾 1 个平台、发 1 条测试内容。')
+            } else setNote('')
+          }} />
           <span className="track" />
           <span>演示模式</span>
         </label>
@@ -196,14 +286,21 @@ export default function PublishPanel({ draft, adapted }: Props) {
         <span className={`engine-dot ${engineOn ? 'on' : ''}`} />
         {engineOn ? '发布引擎已连接 · 可演示 / 真实发布'
           : demo ? '纯本地演示模式 · 无需引擎即可体验'
-          : '引擎未启动 · 关掉演示模式需先在终端运行 npm run start'}
+          : '引擎未启动 · 关掉演示模式需先在终端运行 ./start.sh'}
+        <button className="refresh-btn" onClick={() => refresh()}>刷新状态</button>
       </div>
+
+      {!demo && (
+        <div className="publish-warning">
+          真实发布模式：内容会真的发到平台，发出去撤不回来。第一次请只勾 1 个平台、发 1 条测试内容。
+        </div>
+      )}
 
       <div className="publish-section-title">发布到（可多选）</div>
       <div className="platform-grid">
         {PLATFORMS.map(p => {
           const isSel = selected.has(p.key)
-          const authOk = authorized(p.key)
+          const isAuthed = authOk(p.key)
           return (
             <button
               key={p.key}
@@ -214,7 +311,7 @@ export default function PublishPanel({ draft, adapted }: Props) {
               <span className="pc-icon">{p.icon}</span>
               <span className="pc-name">{p.name}</span>
               <span className="pc-status">
-                {demo ? '演示' : authOk ? '已授权' : '未授权'}
+                {demo ? '演示' : isAuthed ? '已授权' : '未授权'}
               </span>
               {isSel && <span className="pc-check">✓</span>}
             </button>
@@ -224,18 +321,37 @@ export default function PublishPanel({ draft, adapted }: Props) {
 
       {!demo && (
         <div className="auth-row">
-          {PLATFORMS.filter(p => !authorized(p.key)).map(p => (
+          {PLATFORMS.filter(p => !authOk(p.key)).map(p => (
             <button key={p.key} className="auth-btn" onClick={() => startLogin(p.key)}>
               授权 {p.name}
+            </button>
+          ))}
+          {loginPending && (
+            <>
+              <button className="auth-confirm" onClick={saveLogin}>我已登录，保存授权</button>
+              <button className="auth-btn" onClick={() => setLoginPending(null)}>取消</button>
+            </>
+          )}
+          {PLATFORMS.filter(p => authOk(p.key)).map(p => (
+            <button key={`c-${p.key}`} className="auth-btn" disabled={calibrating !== null}
+              onClick={() => doCalibrate(p.key)}>
+              {calibrating === p.key ? '检测中…' : `检测页面元素 · ${p.name}`}
             </button>
           ))}
         </div>
       )}
 
+      {!demo && (
+        <label className="pause-check">
+          <input type="checkbox" checked={pauseFirst} onChange={e => setPauseFirst(e.target.checked)} />
+          提交前暂停 8 秒，让我在有头浏览器里看一眼
+        </label>
+      )}
+
       <div className="publish-section-title">素材（{draft.contentType === 'video' ? '视频' : '图片'}，可选）</div>
-      <button className="media-pick" onClick={pickMedia}>
+      <button className="media-pick" onClick={pickMedia} disabled={uploading}>
         <span className="media-plus">+</span>
-        {media.length ? `已选 ${media.length} 个文件` : '选择本地图片/视频'}
+        {uploading ? '正在准备素材…' : media.length ? `已选 ${media.length} 个文件` : '选择本地图片/视频'}
       </button>
       <input id="media-input" type="file" multiple hidden
         accept={draft.contentType === 'video' ? 'video/*' : 'image/*'}
@@ -243,11 +359,18 @@ export default function PublishPanel({ draft, adapted }: Props) {
 
       {media.length > 0 && (
         <div className="media-list">
-          {media.map((m, i) => <span className="media-chip" key={i}>{m.split('/').pop()}</span>)}
+          {media.map((m, i) => <span className="media-chip" key={i} title={m}>{m.split('/').pop()}</span>)}
+        </div>
+      )}
+      {!demo && (
+        <div className="path-row">
+          <input className="path-input" placeholder="或粘贴文件绝对路径（Mac/Windows 均可）"
+            value={manualPath} onChange={e => setManualPath(e.target.value)} />
+          <button className="auth-btn" onClick={addManualPath}>添加</button>
         </div>
       )}
 
-      <button className="publish-go" onClick={doPublish} disabled={publishing}>
+      <button className="publish-go" onClick={doPublish} disabled={publishing || uploading}>
         {publishing ? (
           <><span className="spinner" /> 正在发布到 {selected.size} 个平台…</>
         ) : (

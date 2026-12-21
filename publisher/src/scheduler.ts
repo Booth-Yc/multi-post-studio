@@ -34,9 +34,10 @@ export class PublishScheduler {
     this.cfg = {
       jitterMs: [1500, 3500],
       retries: 1,
-      pauseBeforeSubmit: false,
-      headless: false,
-      ...cfg,
+    pauseBeforeSubmit: false,
+    pauseMs: 8000,
+    headless: false,
+    ...cfg,
     };
   }
 
@@ -130,8 +131,12 @@ export class PublishScheduler {
         const out = await publishOneAttempt(page, content, {
           platform,
           composeUrl,
+          demo: isDemo,
           pauseBeforeSubmit: this.cfg.pauseBeforeSubmit ?? false,
-          selectors: isDemo ? MOCK_SELECTORS : DEFAULT_SELECTORS[platform],
+          pauseMs: this.cfg.pauseMs,
+          selectors: isDemo
+            ? MOCK_SELECTORS
+            : { ...DEFAULT_SELECTORS[platform], ...(this.cfg.selectors?.[platform] || {}) },
         });
         await context.close();
         return { platform, ok: true, url: out.url, elapsedMs: Date.now() - started, demo: isDemo };

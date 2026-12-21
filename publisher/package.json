@@ -1,6 +1,6 @@
 {
   "name": "one-post-publisher",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "一稿四方的一键发布引擎：本机加密登录态 + 浏览器自动化多平台发布",
   "scripts": {

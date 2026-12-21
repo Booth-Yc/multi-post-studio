@@ -6,16 +6,21 @@
  *   GET  /api/status                     各平台授权状态 + 存储位置
  *   POST /api/login/start                打开某平台登录页（有头浏览器，用户自己扫码）
  *   POST /api/login/save                 用户扫码完成后保存登录态
+ *   POST /api/media/upload               界面把素材文件送到本机，换回绝对路径
+ *   POST /api/calibrate                  只读投稿页元素 + 截图（绝不提交）
  *   POST /api/publish                    一键发布（内容 + 勾选平台）
  *   GET  /api/report/:id                 查询某次发布结果
  *   GET  /api/health                     健康检查
  */
 import express from 'express';
 import { createServer } from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { createMockApp } from '../mock/server.js';
-import { hasSession, listSessions, saveSession, deleteSession, storageInfo } from './session-store.js';
-import { COMPOSE_URLS } from './adapters/base.js';
+import { hasSession, sessionHealth, listSessions, saveSession, deleteSession, storageInfo } from './session-store.js';
+import { calibrate } from './calibrate.js';
 import { PublishScheduler } from './scheduler.js';
 import type { Platform, PostContent, PublishReport, PublishTarget } from './types.js';
 
@@ -51,6 +56,7 @@ app.get('/api/status', (_req, res) => {
   const status = PLATFORMS.map(p => ({
     platform: p,
     authorized: hasSession(p),
+    ...sessionHealth(p),
   }));
   res.json({ status, sessions: listSessions(), storage: storageInfo() });
 });
@@ -92,6 +98,56 @@ app.post('/api/logout', (req, res) => {
   res.json({ ok: deleteSession(platform, account) });
 });
 
+/**
+ * 素材上传：界面把选中的文件本体 POST 到本机引擎，引擎存到本机目录并返回绝对路径。
+ * 为什么需要它：桌面窗口（WebView）里的文件选择框只给文件名，不给绝对路径，
+ * 浏览器自动化上传文件必须拿到真实路径。文件全程只在本机 127.0.0.1 内流转。
+ */
+const MEDIA_DIR = path.join(os.homedir(), '.multi-post-studio', 'media');
+const ALLOWED_EXT = new Set([
+  '.mp4', '.mov', '.m4v', '.avi', '.mkv', '.webm', '.flv',
+  '.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.heic',
+]);
+app.post('/api/media/upload', (req, res) => {
+  const name = path.basename(String(req.query.name || 'media'))
+    .replace(/[^a-zA-Z0-9._\-\u4e00-\u9fa5]/g, '_');
+  const ext = path.extname(name).toLowerCase();
+  if (!ALLOWED_EXT.has(ext)) {
+    return res.status(400).json({ error: `不支持的文件类型：${ext || '未知'}` });
+  }
+  fs.mkdirSync(MEDIA_DIR, { recursive: true, mode: 0o700 });
+  const dest = path.join(MEDIA_DIR, `${Date.now()}-${name}`);
+  const ws = fs.createWriteStream(dest, { mode: 0o600 });
+  const MAX = 2 * 1024 * 1024 * 1024; // 2 GB
+  let size = 0;
+  let done = false;
+  const finish = (code: number, body: object) => {
+    if (done) return;
+    done = true;
+    res.status(code).json(body);
+  };
+  req.on('data', (chunk: Buffer) => {
+    size += chunk.length;
+    if (size > MAX) {
+      ws.destroy();
+      try { fs.unlinkSync(dest); } catch { /* 忽略 */ }
+      finish(413, { error: '文件超过 2 GB 上限' });
+      req.destroy();
+    }
+  });
+  ws.on('finish', () => finish(200, { ok: true, path: dest, name, size }));
+  ws.on('error', (e) => finish(500, { error: e.message }));
+  req.pipe(ws);
+});
+
+/** 页面校准：只读投稿页元素和截图，绝不点提交、绝不上传文件。 */
+app.post('/api/calibrate', async (req, res) => {
+  const platform = req.body.platform as Platform;
+  if (!PLATFORMS.includes(platform)) return res.status(400).json({ error: '不支持的平台' });
+  const result = await calibrate(platform, req.body.account || 'default');
+  res.json(result);
+});
+
 /** 一键发布：同一篇内容发到勾选的多个平台。 */
 app.post('/api/publish', async (req, res) => {
   const content = req.body.content as PostContent;
@@ -107,6 +163,8 @@ app.post('/api/publish', async (req, res) => {
     jitterMs: opts.jitterMs || [1500, 3500],
     retries: opts.retries ?? 1,
     pauseBeforeSubmit: opts.pauseBeforeSubmit ?? false,
+    pauseMs: opts.pauseMs,
+    selectors: opts.selectors,
   });
   try {
     const report = await scheduler.publish(content, targets);

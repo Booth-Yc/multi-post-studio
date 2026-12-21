@@ -71,8 +71,12 @@ export interface PlatformAdapter {
 export interface AdapterOptions {
   /** 平台创作中心地址（可被 demo 模式替换成本地模拟页） */
   composeUrl: string;
+  /** 是否为本地模拟后台（演示模式不套用真实平台选择器） */
+  demo?: boolean;
   /** 是否在发布前暂停等待人工确认（安全阀门） */
   pauseBeforeSubmit: boolean;
+  /** 暂停毫秒数，默认 8000 */
+  pauseMs?: number;
   /** 选择器覆盖：平台改版后在这里改，不用动逻辑代码 */
   selectors?: Record<string, string>;
 }
@@ -87,6 +91,23 @@ export interface EngineConfig {
   retries?: number;
   /** 发布前是否需要人工点确认 */
   pauseBeforeSubmit?: boolean;
+  /** 提交前暂停毫秒数，留时间肉眼确认（默认 8000） */
+  pauseMs?: number;
+  /** 按平台覆盖选择器：页面校准后填这里，不用改代码 */
+  selectors?: Partial<Record<Platform, Record<string, string>>>;
   /** 无头模式；真实发布时建议 false（你能看到浏览器在操作） */
   headless?: boolean;
+}
+
+/** 页面校准结果：只读页面元素，不提交任何内容 */
+export interface CalibrationResult {
+  platform: Platform;
+  url: string;
+  loggedIn: boolean;
+  title: string;
+  screenshot?: string;
+  inputs: Array<{ tag: string; type?: string; placeholder?: string; id?: string; className?: string; outer: string }>;
+  buttons: Array<{ tag: string; text: string; className?: string }>;
+  hints: Array<{ tag: string; text: string; className?: string }>;
+  error?: string;
 }
