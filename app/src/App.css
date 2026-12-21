@@ -138,6 +138,35 @@
 .mcp-note { color: var(--text-2); font-size: 11px; margin-top: 6px; line-height: 1.5; }
 .mcp-remove { background: none; border: none; color: var(--text-3); font-size: 11px; padding: 4px 0; text-decoration: underline; }
 
+/* ===== 母版视频：第一步先传，四平台共用 ===== */
+.master-video-pick {
+  width: 100%; display: flex; align-items: center; gap: 12px;
+  border: 1.5px dashed var(--border); border-radius: var(--radius-sm, 12px);
+  background: var(--surface-2); color: var(--text-2);
+  padding: 14px; text-align: left; transition: all .2s var(--ease);
+}
+.master-video-pick:hover { border-color: var(--accent, #00a1d6); background: var(--surface); }
+.master-video-pick.has { border-style: solid; }
+.mvp-icon {
+  flex: none; width: 40px; height: 40px; border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--surface); font-size: 18px;
+}
+.mvp-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.mvp-text b { font-size: 13px; color: var(--text); font-weight: 560; }
+.mvp-text small { font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ===== 更多设置：默认折叠，不打断主线流程 ===== */
+.advanced-settings { margin-top: 4px; }
+.advanced-settings > summary {
+  cursor: pointer; list-style: none; font-size: 12px; color: var(--text-3);
+  padding: 8px 0; user-select: none;
+}
+.advanced-settings > summary::-webkit-details-marker { display: none; }
+.advanced-settings > summary::before { content: '▸ '; font-size: 11px; }
+.advanced-settings[open] > summary::before { content: '▾ '; }
+.advanced-settings > .field-row, .advanced-settings > .toggles { margin-top: 12px; }
+
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .segmented {
   display: flex; gap: 3px;

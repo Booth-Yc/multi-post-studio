@@ -13,6 +13,7 @@ const OVERRIDE_KEY = 'multipost-field-overrides-v2'
 const COVER_KEY = 'multipost-covers-v1'
 const MASTER_COVER_KEY = 'multipost-master-cover-v1'
 const MASTER_THUMB_KEY = 'multipost-master-thumb-v1'
+const MEDIA_KEY = 'multipost-master-video-v1'
 
 // 平台主题色（CSS 变量，配合浅色/深色都好看）
 const PLATFORM_META: Record<PlatformKey, { icon: string; color: string; soft: string }> = {
@@ -57,6 +58,16 @@ function loadMasterCover(): string {
   try { return localStorage.getItem(MASTER_COVER_KEY) || '' } catch { return '' }
 }
 
+/** 母版视频：选一次，四个平台共用；只存本机绝对路径 */
+function loadMasterVideo(): string[] {
+  try {
+    const raw = localStorage.getItem(MEDIA_KEY)
+    if (!raw) return []
+    const v = JSON.parse(raw)
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch { return [] }
+}
+
 function App() {
   const [draft, setDraft] = useState<Draft>(loadDraft)
   const [activeTab, setActiveTab] = useState<PlatformKey>('xiaohongshu')
@@ -71,7 +82,8 @@ function App() {
     try { return localStorage.getItem(MASTER_THUMB_KEY) || '' } catch { return '' }
   })
   const [masterCoverNote, setMasterCoverNote] = useState('')
-  const [mediaPaths, setMediaPaths] = useState<string[]>([])
+  const [mediaPaths, setMediaPaths] = useState<string[]>(loadMasterVideo)
+  const [masterVideoNote, setMasterVideoNote] = useState('')
   const [mirror, setMirror] = useState(true)
 
   useEffect(() => {
@@ -87,6 +99,10 @@ function App() {
   useEffect(() => {
     if (masterThumb) localStorage.setItem(MASTER_THUMB_KEY, masterThumb)
   }, [masterThumb])
+  // 母版视频存本机，刷新后还在
+  useEffect(() => {
+    localStorage.setItem(MEDIA_KEY, JSON.stringify(mediaPaths))
+  }, [mediaPaths])
 
   // 每次改动自动存本机（不上传任何服务器）
   useEffect(() => {
@@ -121,6 +137,24 @@ function App() {
     } else {
       setMediaPaths(asset.path ? [asset.path] : [])
     }
+  }
+
+  /** 左边母版选视频：一次选好，四个平台共用（预览和发布都读这一份） */
+  const pickMasterVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0]
+    if (!f) return
+    try {
+      const on = await engineOnline()
+      const asset = await uploadAsset(f, on)
+      setMediaPaths([asset.path])
+      setDraft(d => ({ ...d, contentType: 'video' }))
+      setMasterVideoNote(on
+        ? `已上传母版视频：${assetName(asset.path)}，四个平台共用；要换视频就在左边重新上传。`
+        : `已在本地预览：${assetName(asset.path)}。正式发布需先启动引擎再重选一次。`)
+    } catch (err) {
+      setMasterVideoNote(`视频处理失败：${err instanceof Error ? err.message : String(err)}`)
+    }
+    e.target.value = ''
   }
 
   /** 左边母版选封面：一次选好，四个平台默认都用它 */
@@ -190,40 +224,27 @@ function App() {
             </div>
           )}
 
-          <label className="field">
-            <span className="field-label">标题 <em>{charCount(draft.title)}/20</em></span>
-            <input
-              value={draft.title}
-              onChange={e => update('title', e.target.value)}
-              placeholder="20 字以内，核心词放前面"
-              maxLength={40}
-            />
-          </label>
-
-          <label className="field">
-            <span className="field-label">正文 <em>{charCount(draft.body)} 字</em></span>
-            <textarea
-              value={draft.body}
-              onChange={e => update('body', e.target.value)}
-              placeholder="痛点 → 干货 → 互动，三段式最好用"
-              rows={9}
-            />
-          </label>
-
-          <label className="field">
-            <span className="field-label">话题标签 <em>{draft.topics.length} 个，用逗号或换行分开</em></span>
-            <textarea
-              className="topics-input"
-              value={draft.topics.join('，')}
-              onChange={e => update('topics', e.target.value.split(/[,，\n]/).map(t => t.trim()).filter(Boolean))}
-              placeholder="收纳整理，桌面改造，生活技巧"
-              rows={2}
-            />
-          </label>
-
-          {/* 母版封面：选一次，四个平台默认共用 */}
+          {/* ① 母版视频：第一步先传视频，一次选好四个平台共用 */}
           <div className="field">
-            <span className="field-label">母版封面 <em>{masterCover ? assetName(masterCover) : '未选'}</em></span>
+            <span className="field-label">① 视频文件 <em>{mediaPaths[0] ? assetName(mediaPaths[0]) : '未上传'}</em></span>
+            <button className={`master-video-pick ${mediaPaths[0] ? 'has' : ''}`} onClick={() => document.getElementById('master-video-input')?.click()}>
+              <span className="mvp-icon">{mediaPaths[0] ? '▶' : '🎬'}</span>
+              <span className="mvp-text">
+                <b>{mediaPaths[0] ? '更换视频' : '上传视频（第一步）'}</b>
+                <small>{mediaPaths[0] ? assetName(mediaPaths[0]) : '选一个本机视频，自动映射到四个平台'}</small>
+              </span>
+            </button>
+            <input id="master-video-input" type="file" accept="video/*" hidden onChange={pickMasterVideo} />
+            <div className="mcp-hint">先传视频：上传一次，四个平台共用；要换视频就在左边重新上传。右边预览只做核对和补填。</div>
+            {mediaPaths[0] && (
+              <button className="mcp-remove" onClick={() => { setMediaPaths([]); setMasterVideoNote('已移除母版视频') }}>移除视频</button>
+            )}
+            {masterVideoNote && <div className="mcp-note">{masterVideoNote}</div>}
+          </div>
+
+          {/* ② 母版封面：选一次，四个平台默认共用 */}
+          <div className="field">
+            <span className="field-label">② 封面 <em>{masterCover ? assetName(masterCover) : '未选'}</em></span>
             <button className="master-cover-pick" onClick={() => document.getElementById('master-cover-input')?.click()}>
               <span className="mcp-plus">＋</span>
               <span>{masterCover ? '更换封面' : '选择一张封面图片'}</span>
@@ -236,53 +257,90 @@ function App() {
             {masterCoverNote && <div className="mcp-note">{masterCoverNote}</div>}
           </div>
 
-          {/* 内容类型与参数 */}
-          <div className="field-row">
-            <div className="field">
-              <span className="field-label">内容类型</span>
-              <div className="segmented">
-                <button
-                  className={draft.contentType === 'image' ? 'active' : ''}
-                  onClick={() => update('contentType', 'image')}
-                >图文</button>
-                <button
-                  className={draft.contentType === 'video' ? 'active' : ''}
-                  onClick={() => update('contentType', 'video')}
-                >视频</button>
-              </div>
-            </div>
-            {draft.contentType === 'video' && (
-              <div className="field">
-                <span className="field-label">时长（秒）<em>{Math.round(draft.videoSeconds / 60)} 分钟</em></span>
-                <input
-                  type="number"
-                  value={draft.videoSeconds}
-                  onChange={e => update('videoSeconds', Math.max(0, Number(e.target.value)))}
-                  min={0}
-                />
-              </div>
-            )}
-          </div>
+          {/* ③ 主标题 */}
+          <label className="field">
+            <span className="field-label">③ 主标题 <em>{charCount(draft.title)}/20</em></span>
+            <input
+              value={draft.title}
+              onChange={e => update('title', e.target.value)}
+              placeholder="20 字以内，核心词放前面"
+              maxLength={40}
+            />
+          </label>
 
-          <div className="toggles">
-            <label className="toggle">
-              <input
-                type="checkbox"
-                checked={draft.aiAssisted}
-                onChange={e => update('aiAssisted', e.target.checked)}
-              />
-              <span className="track" />
-              <span>用了 AI 辅助创作</span>
-            </label>
-            <label className="field inline-field">
-              <span>地理位置</span>
-              <input
-                value={draft.location}
-                onChange={e => update('location', e.target.value)}
-                placeholder="选填，小红书用"
-              />
-            </label>
-          </div>
+          {/* ④ 正文内容 */}
+          <label className="field">
+            <span className="field-label">④ 内容正文 <em>{charCount(draft.body)} 字</em></span>
+            <textarea
+              value={draft.body}
+              onChange={e => update('body', e.target.value)}
+              placeholder="痛点 → 干货 → 互动，三段式最好用"
+              rows={9}
+            />
+          </label>
+
+          {/* ⑤ 话题标签 */}
+          <label className="field">
+            <span className="field-label">⑤ 话题标签 <em>{draft.topics.length} 个，用逗号或换行分开</em></span>
+            <textarea
+              className="topics-input"
+              value={draft.topics.join('，')}
+              onChange={e => update('topics', e.target.value.split(/[,，\n]/).map(t => t.trim()).filter(Boolean))}
+              placeholder="收纳整理，桌面改造，生活技巧"
+              rows={2}
+            />
+          </label>
+
+          {/* 次要设置：内容类型、时长、AI 标注、位置（用不到可不管） */}
+          <details className="advanced-settings">
+            <summary>更多设置（内容类型 / 时长 / AI 标注 / 位置）</summary>
+            <div className="field-row">
+              <div className="field">
+                <span className="field-label">内容类型</span>
+                <div className="segmented">
+                  <button
+                    className={draft.contentType === 'image' ? 'active' : ''}
+                    onClick={() => update('contentType', 'image')}
+                  >图文</button>
+                  <button
+                    className={draft.contentType === 'video' ? 'active' : ''}
+                    onClick={() => update('contentType', 'video')}
+                  >视频</button>
+                </div>
+              </div>
+              {draft.contentType === 'video' && (
+                <div className="field">
+                  <span className="field-label">时长（秒）<em>{Math.round(draft.videoSeconds / 60)} 分钟</em></span>
+                  <input
+                    type="number"
+                    value={draft.videoSeconds}
+                    onChange={e => update('videoSeconds', Math.max(0, Number(e.target.value)))}
+                    min={0}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="toggles">
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={draft.aiAssisted}
+                  onChange={e => update('aiAssisted', e.target.checked)}
+                />
+                <span className="track" />
+                <span>用了 AI 辅助创作</span>
+              </label>
+              <label className="field inline-field">
+                <span>地理位置</span>
+                <input
+                  value={draft.location}
+                  onChange={e => update('location', e.target.value)}
+                  placeholder="选填，小红书用"
+                />
+              </label>
+            </div>
+          </details>
 
           <div className="privacy-note">
             <span className="lock">🔒</span>

@@ -28,13 +28,14 @@ interface Props {
   onAssetSelected: (kind: 'cover' | 'video', asset: PickedAsset) => void
 }
 
-function sourceText(f: FieldDef): string {
+function sourceText(f: FieldDef, ctx: FieldContext): string {
   switch (f.source) {
     case 'adapted.title': return '母版 · 标题'
     case 'adapted.body': return '母版 · 正文'
     case 'adapted.topics': return '母版 · 话题标签'
-    case 'media': return '本机素材 · 视频'
-    case 'cover': return '本机素材 · 封面'
+    // 视频/封面默认来自左边母版；在右边单独换过才显示"这家单独选"
+    case 'media': return ctx.media[0] ? '母版 · 视频（四平台共用）' : '先在左边上传视频'
+    case 'cover': return coverSourceOf(ctx) === 'master' ? '母版 · 封面' : coverSourceOf(ctx) === 'platform' ? '这家单独选的封面' : '先在左边选封面'
     case 'draft.location': return '母版 · 地理位置'
     case 'draft.aiAssisted': return '母版 · AI 辅助创作开关'
     default: return '需你亲自确认'
@@ -188,7 +189,7 @@ export default function PlatformMirror({ platform, ctx, result, masterThumb, onO
             </button>
             <div className="pm-asset-side">
               <div className="pm-asset-main">{path ? assetName(path) : '还没选视频'}</div>
-              <div className="pm-asset-sub">{schema.mediaRule} · 选完自动同步到下方「素材」</div>
+              <div className="pm-asset-sub">{schema.mediaRule} · {path ? '来自左边母版，在这里换会替换四个平台' : '会先用左边母版视频，没有才在这里选'}</div>
               {path && <button className="pm-mini-btn" onClick={() => onAssetSelected('video', { path: '', name: '' })}>移除</button>}
             </div>
           </div>
@@ -229,7 +230,7 @@ export default function PlatformMirror({ platform, ctx, result, masterThumb, onO
           <span className="pm-label-name">{f.label}</span>
           <span className={`pm-badge ${badge.cls}`}>{badge.text}</span>
           {pending && <span className="pm-pending">待补</span>}
-          <span className="pm-source">{sourceText(f)}</span>
+          <span className="pm-source">{sourceText(f, ctx)}</span>
         </div>
         <div className="pm-control">{renderControl(f, value, overridden)}</div>
         {f.hint && <div className="pm-hint" title={f.hint}>{f.hint}</div>}
@@ -242,7 +243,7 @@ export default function PlatformMirror({ platform, ctx, result, masterThumb, onO
       <div className="pm-head">
         <div>
           <div className="pm-title">{schema.name} · 发布视频 <span className="pm-pill">母版自动映射</span></div>
-          <div className="pm-sub">左边填一次，这里按{schema.name}的规则变成实际会发出去的内容；下面每格都能改、能直接选本机文件</div>
+          <div className="pm-sub">视频、封面、标题、正文、话题都已从左边自动映射过来。这里只做两件事：核对有没有出入，把多余的字段（如分区、声明）补填一下。每格都能改、能单独选文件。</div>
         </div>
         <button className="pm-link" onClick={() => setShowMap(v => !v)}>{showMap ? '收起映射表' : '查看映射表'}</button>
       </div>
@@ -278,7 +279,7 @@ export default function PlatformMirror({ platform, ctx, result, masterThumb, onO
           {schema.fields.map(f => (
             <div className="pm-map-row" key={f.id}>
               <span>{f.required ? '* ' : ''}{f.label}</span>
-              <span>{sourceText(f)}</span>
+              <span>{sourceText(f, ctx)}</span>
               <span>{f.max ? `${f.max}${f.unit || ''}` : f.upload ? '选文件' : '—'}</span>
               <span className="pm-code">{f.selectors?.join(' / ') || '人工确认，不自动填'}</span>
             </div>
