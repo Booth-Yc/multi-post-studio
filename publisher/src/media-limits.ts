@@ -41,8 +41,8 @@ export const MEDIA_LIMITS: Record<LimitPlatform, MediaLimit> = {
     note: 'B站网页端 16GB 以内、时长 10 小时以内；粉丝数≥1000 可自动解锁 64G 超大文件，解锁后可用 MEDIA_MAX_GB_BILIBILI=64 放开本机限制',
   },
   douyin: {
-    bytes: 4 * GB, label: '4GB', platformName: '抖音',
-    note: '抖音网页端常见为 ≤4GB，>50MB 建议分片、>300MB 必须分片；以发布页实际显示为准',
+    bytes: 16 * GB, label: '16GB', platformName: '抖音',
+    note: '抖音创作者中心「发布视频」页实测：1 小时以内、16G 以内，鼓励原生中长视频（2026-12-21 用户截图一手）；取代早前 4GB 的说法',
   },
   xiaohongshu: {
     bytes: 16 * GB, label: '16GB', platformName: '小红书',

@@ -16,10 +16,12 @@ export const DEFAULT_SELECTORS: Record<Platform, Record<string, string>> = {
     submit: 'button:has-text("发布")',
   },
   douyin: {
-    title: 'input[placeholder*="标题"]',
-    body: '[contenteditable="true"]',
-    tags: 'input[placeholder*="话题"]',
-    upload: 'input[type="file"]',
+    // 抖音「发布视频」实测（2026-12-21 截图）：作品描述框上半是标题（占位「填写作品标题」），
+    // 下半是简介（占位「添加作品简介」），话题点 #添加话题 从联想气泡选。
+    title: 'input[placeholder*="填写作品标题"], input[placeholder*="作品标题"]',
+    body: '[contenteditable="true"], textarea[placeholder*="简介"], textarea',
+    tags: 'button:has-text("添加话题"), input[placeholder*="话题"]',
+    upload: 'input[type="file"][accept*="video"]',
     submit: 'button:has-text("发布")',
   },
   bilibili: {

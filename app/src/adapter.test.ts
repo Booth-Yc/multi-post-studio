@@ -81,6 +81,6 @@ test('四个平台都产出结果且封面比例不同', () => {
   const keys = ['xiaohongshu', 'douyin', 'bilibili', 'channels'] as const
   for (const k of keys) assert.ok(r.platforms[k], `缺少 ${k}`)
   assert.ok(r.platforms.xiaohongshu.coverRatio.includes('3:4'))
-  assert.ok(r.platforms.douyin.coverRatio.includes('9:16'))
+  assert.ok(r.platforms.douyin.coverRatio.includes('3:4') && r.platforms.douyin.coverRatio.includes('4:3'))
   assert.ok(r.platforms.bilibili.coverRatio.includes('4:3'))
 })

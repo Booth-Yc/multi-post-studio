@@ -15,7 +15,7 @@ test('B站网页端上限是 16GB，且能容纳大于 2GB 的视频', () => {
 });
 
 test('四平台各按自己的规则，视频号界面键 channels 与引擎键 wechat 等价', () => {
-  assert.equal(limitFor('douyin').bytes, 4 * GB);
+  assert.equal(limitFor('douyin').bytes, 16 * GB, '抖音发布页实测 16G');
   assert.equal(limitFor('xiaohongshu').bytes, 16 * GB);
   assert.equal(limitFor('wechat').bytes, limitFor('channels').bytes);
   assert.equal(limitFor('wechat').bytes, 20 * GB, '视频号发布页实测 20GB');
@@ -37,7 +37,7 @@ test('环境变量可覆盖上限（B站粉丝≥1000 解锁 64G 的场景）', 
     process.env[key] = '64';
     assert.equal(limitFor('bilibili').bytes, 64 * GB);
     assert.equal(limitFor('bilibili').label, '64GB');
-    assert.equal(limitFor('douyin').bytes, 4 * GB, '只影响被覆盖的那一家');
+    assert.equal(limitFor('douyin').bytes, 16 * GB, '只影响被覆盖的那一家');
     process.env[key] = '0';
     assert.equal(limitFor('bilibili').bytes, 16 * GB, '非法值回退默认');
   } finally {

@@ -82,7 +82,8 @@ test('四个平台各有自己的字段表，字段来源都指向母版或本�
     assert.ok(m.title || m.description || m.caption)
   }
   assert.equal(PLATFORM_SCHEMAS.bilibili.calibrated, true)
-  assert.equal(PLATFORM_SCHEMAS.douyin.calibrated, false)
+  assert.equal(PLATFORM_SCHEMAS.douyin.calibrated, true)
+  assert.equal(PLATFORM_SCHEMAS.channels.calibrated, true)
 })
 
 test('封面按平台隔离，选好的路径会进发布映射', () => {
@@ -117,6 +118,34 @@ test('母版封面自动映射到没单独选封面的平台，单独选过的�
   const own = { ...base, covers: { bilibili: '/tmp/B站专属.jpg' } }
   assert.equal(coverSourceOf(own), 'platform')
   assert.equal(buildMappingPayload(own).cover.value, '/tmp/B站专属.jpg')
+})
+
+test('抖音字段按真实发布页：标题30/简介1000、话题并入简介、封面双比例、上限16G', () => {
+  const s = PLATFORM_SCHEMAS.douyin
+  assert.equal(s.calibrated, true)
+  assert.ok(s.coverRatio.includes('3:4') && s.coverRatio.includes('4:3'))
+  assert.ok(s.mediaRule.includes('16G'))
+  const byId = Object.fromEntries(s.fields.map(f => [f.id, f]))
+  for (const id of ['video', 'title', 'description', 'tags', 'officialActivity', 'cover', 'collection', 'declaration', 'chapter', 'location', 'hotspot', 'visibility', 'savePermission', 'scheduled', 'saveDraft', 'submit']) {
+    assert.ok(byId[id], `抖音缺字段 ${id}`)
+  }
+  assert.equal(byId.title.max, 30)
+  assert.equal(byId.description.max, 1000)
+  assert.equal(byId.title.source, 'adapted.title')
+  assert.equal(byId.description.source, 'adapted.body')
+  assert.equal(byId.tags.kind, 'note', '话题是描述框里的按钮，不单独映射')
+  assert.ok(byId.video.hint?.includes('16G'))
+  // 板块顺序与真实页面一致，含「发布设置」
+  assert.deepEqual(s.sections.map(x => x.key), ['upload', 'basic', 'extra', 'publish', 'submit'])
+  // 话题并入简介值
+  const draft = defaultDraft()
+  const c: FieldContext = {
+    platform: 'douyin', draft, adapted: adapt(draft).platforms.douyin,
+    media: ['/tmp/v.mp4'], overrides: {},
+  }
+  const m = buildMappingPayload(c, 'douyin')
+  assert.equal(m.tags, undefined, '话题不该单独进映射')
+  assert.ok(m.description.value.includes(c.adapted.topics[0].replace(/^#| /g, '')), '简介值应含话题')
 })
 
 test('视频号字段按真实发布页：短标题/描述来自母版，话题并入描述，上限 20GB/封面 3:4', () => {

@@ -80,11 +80,14 @@ function adaptXiaohongshu(draft: Draft): PlatformResult {
 }
 
 // 抖音：作品文字（含话题）≤1000 字、话题≤5 个且要点选、9:16 封面
+// 抖音：作品描述框上半是标题 0/30、下半是简介 0/1000，话题点联想气泡（2026-12-21 发布页截图实测）
 function adaptDouyin(draft: Draft): PlatformResult {
   const warnings: string[] = []
   const checks: string[] = []
 
-  const title = truncate(draft.title, 1000).text
+  const t = truncate(draft.title, 30)
+  const title = t.text
+  if (t.cut) warnings.push('作品标题超过 30 字，已自动截断（发布页计数 0/30）')
   const body = truncate(draft.body, 1000).text
   // 抖音把标题+正文+话题算在一起，总长不能超过 1000
   const topics = formatTopics(draft.topics.slice(0, 5), 'plain')
@@ -93,9 +96,9 @@ function adaptDouyin(draft: Draft): PlatformResult {
   if (draft.topics.length > 5) warnings.push(`原有 ${draft.topics.length} 个话题，抖音实测最多 5 个，已取前 5 个`)
 
   checks.push('话题必须在发布页从联想气泡点选，直接打字输入的话题不算数')
-  checks.push('网传「标题 20/55 字」无官方出处，以发布页实际计数为准')
+  checks.push('设置封面要传两张：竖封面 3:4、横封面 4:3，都可点「选择封面」')
   if (draft.contentType === 'video') {
-    checks.push('视频时长 ≤15 分钟、≤4GB，9:16 竖屏（1080×1920）')
+    checks.push('发布页实测：1 小时以内、16G 以内，鼓励原生中长视频，支持 4K')
   }
 
   return {
@@ -103,7 +106,7 @@ function adaptDouyin(draft: Draft): PlatformResult {
     title, body, topics,
     topicLabel: '话题（需点选）',
     titleCount: charCount(title), bodyCount: charCount(body), topicCount: topics.length,
-    warnings, checks, coverRatio: '9:16 竖版（1080×1920）'
+    warnings, checks, coverRatio: '竖 3:4 + 横 4:3 两张'
   }
 }
 
