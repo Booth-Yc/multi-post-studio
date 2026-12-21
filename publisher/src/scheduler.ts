@@ -139,6 +139,8 @@ export class PublishScheduler {
           selectors: isDemo
             ? MOCK_SELECTORS
             : { ...DEFAULT_SELECTORS[platform], ...(this.cfg.selectors?.[platform] || {}) },
+          // 演示模式不套用真实后台的字段映射
+          mapping: isDemo ? undefined : target.mapping,
         });
         await context.close();
         return { platform, ok: true, url: out.url, elapsedMs: Date.now() - started, demo: isDemo };

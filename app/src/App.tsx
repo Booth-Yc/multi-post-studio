@@ -2,9 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { adapt, defaultDraft, PLATFORM_ORDER, charCount } from './adapter'
 import type { Draft, PlatformKey, PlatformResult } from './types'
 import PublishPanel from './PublishPanel'
+import BilibiliMirror from './BilibiliMirror'
+import type { FieldContext } from './field-schema'
 import './App.css'
 
 const STORAGE_KEY = 'multipost-draft-v1'
+const OVERRIDE_KEY = 'multipost-bili-overrides-v1'
 
 // 平台主题色（CSS 变量，配合浅色/深色都好看）
 const PLATFORM_META: Record<PlatformKey, { icon: string; color: string; soft: string }> = {
@@ -22,11 +25,28 @@ function loadDraft(): Draft {
   return defaultDraft()
 }
 
+function loadOverrides(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(OVERRIDE_KEY)
+    if (raw) return JSON.parse(raw) as Record<string, string>
+  } catch { /* 坏了就当没改过 */ }
+  return {}
+}
+
 function App() {
   const [draft, setDraft] = useState<Draft>(loadDraft)
   const [activeTab, setActiveTab] = useState<PlatformKey>('xiaohongshu')
   const [copied, setCopied] = useState<string>('')
   const [saved, setSaved] = useState(false)
+  // B站 镜像预览里直接改过的字段值（覆盖母版映射），只存本机
+  const [biliOverrides, setBiliOverrides] = useState<Record<string, string>>(loadOverrides)
+  const [mirror, setMirror] = useState(true)
+  // 发布面板选中的素材，回传给镜像预览显示"上传完成"的文件名
+  const [mediaPaths, setMediaPaths] = useState<string[]>([])
+
+  useEffect(() => {
+    localStorage.setItem(OVERRIDE_KEY, JSON.stringify(biliOverrides))
+  }, [biliOverrides])
 
   // 每次改动自动存本机（不上传任何服务器）
   useEffect(() => {
@@ -38,6 +58,11 @@ function App() {
 
   const result = useMemo(() => adapt(draft), [draft])
   const active: PlatformResult = result.platforms[activeTab]
+  // 同一份上下文喂给"镜像预览"和"发布时填后台"
+  const biliCtx: FieldContext = {
+    draft, adapted: result.platforms.bilibili, media: mediaPaths, overrides: biliOverrides,
+  }
+  const showMirror = activeTab === 'bilibili' && mirror
 
   const update = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setDraft(d => ({ ...d, [key]: value }))
@@ -182,8 +207,15 @@ function App() {
           <div className="panel-head">
             <div>
               <h2>平台预览</h2>
-              <p className="sub">自动适配结果，可直接复制去发布</p>
+              <p className="sub">{showMirror ? '镜像真实后台：填好什么，就往后台填什么' : '自动适配结果，可直接复制去发布'}</p>
             </div>
+            {activeTab === 'bilibili' && (
+              <label className="mirror-switch" title="按 B站创作中心发布页的真实板块和字段展示">
+                <input type="checkbox" checked={mirror} onChange={e => setMirror(e.target.checked)} />
+                <span className="track" />
+                <span>镜像后台</span>
+              </label>
+            )}
           </div>
 
           {/* 平台切换标签 */}
@@ -205,7 +237,8 @@ function App() {
             })}
           </div>
 
-          {/* 当前平台卡片 */}
+          {/* 当前平台卡片：B站 可切成"镜像后台"视图，其余平台保持简洁视图 */}
+          {!showMirror && (
           <div className="result-card" style={{ '--accent': PLATFORM_META[activeTab].color, '--accent-soft': PLATFORM_META[activeTab].soft } as React.CSSProperties}>
             <div className="result-head">
               <div>
@@ -263,11 +296,26 @@ function App() {
               ))}
             </div>
           </div>
+          )}
+
+          {showMirror && (
+            <BilibiliMirror
+              ctx={biliCtx}
+              warnings={active.warnings}
+              onOverride={(id, value) => setBiliOverrides(prev => ({ ...prev, [id]: value }))}
+              onClear={() => setBiliOverrides({})}
+            />
+          )}
         </section>
       </div>
 
       {/* 一键发布面板：勾选平台，填一次内容，同时发布 */}
-      <PublishPanel draft={draft} adapted={result.platforms} />
+      <PublishPanel
+        draft={draft}
+        adapted={result.platforms}
+        fieldOverrides={biliOverrides}
+        onMediaPathsChange={setMediaPaths}
+      />
 
       <footer className="footer">
         数据只存本机 · 登录态加密不上传 · 规则依据 2026-12 平台官方资料

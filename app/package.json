@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "tsx --test src/adapter.test.ts",
+    "test": "tsx --test src/*.test.ts",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"
   },

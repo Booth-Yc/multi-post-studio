@@ -57,13 +57,16 @@ test('视频超 5 分钟触发母版提醒', () => {
   assert.ok(r.masterIssues.some(i => i.includes('5 分钟')))
 })
 
-test('B站简介超 250 字会截断', () => {
+test('B站简介按真实后台实测 2000 字上限截断', () => {
   const d = defaultDraft()
-  d.body = '字'.repeat(300)
+  d.body = '字'.repeat(2100)
   const r = adapt(d)
   const b = r.platforms.bilibili
-  assert.ok(charCount(b.body) <= 250)
-  assert.ok(b.warnings.some(w => w.includes('250')))
+  assert.ok(charCount(b.body) <= 2000)
+  assert.ok(b.warnings.some(w => w.includes('2000')))
+  // 250 字是旧规则，真实后台是 0/2000，别再提前截断
+  d.body = '字'.repeat(300)
+  assert.equal(charCount(adapt(d).platforms.bilibili.body), 300)
 })
 
 test('空话题会提醒补话题', () => {

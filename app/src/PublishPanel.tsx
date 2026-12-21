@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Draft, PlatformKey } from './types'
+import { buildMappingPayload } from './field-schema'
+import type { FieldContext, MappingPayload } from './field-schema'
 import './PublishPanel.css'
 
 const ENGINE = 'http://127.0.0.1:8787'
@@ -36,9 +38,13 @@ interface Props {
   draft: Draft
   /** 各平台适配后的成品内容（键为界面平台键，视频号是 channels） */
   adapted: Record<PlatformKey, { title: string; body: string; topics: string[] }>
+  /** B站 镜像预览里改过的字段值；发布时和预览用同一份 */
+  fieldOverrides: Record<string, string>
+  /** 素材变化时回传，供镜像预览显示"上传完成"的文件名 */
+  onMediaPathsChange?: (paths: string[]) => void
 }
 
-export default function PublishPanel({ draft, adapted }: Props) {
+export default function PublishPanel({ draft, adapted, fieldOverrides, onMediaPathsChange }: Props) {
   const [demo, setDemo] = useState(true)
   const [selected, setSelected] = useState<Set<Platform>>(new Set(['douyin', 'xiaohongshu']))
   const [auth, setAuth] = useState<AuthStatus[]>([])
@@ -98,7 +104,9 @@ export default function PublishPanel({ draft, adapted }: Props) {
     const files = Array.from(e.target.files || [])
     if (!files.length) return
     if (!engineOn) {
-      setMedia(files.map(f => f.name))
+      const names = files.map(f => f.name)
+      setMedia(names)
+      onMediaPathsChange?.(names)
       setNote('引擎未启动：只拿到了文件名，真发前请启动引擎并重新选一次素材（演示模式不受影响）。')
       return
     }
@@ -118,6 +126,7 @@ export default function PublishPanel({ draft, adapted }: Props) {
       }
     }
     setMedia(paths)
+    onMediaPathsChange?.(paths)
     setUploading(false)
     if (paths.length) setNote(`素材就绪：${paths.length} 个文件（只在你本机，不上传任何服务器）`)
     e.target.value = ''
@@ -126,7 +135,9 @@ export default function PublishPanel({ draft, adapted }: Props) {
   const addManualPath = () => {
     const p = manualPath.trim().replace(/^['"]|['"]$/g, '')
     if (!p) return
-    setMedia(prev => [...prev, p])
+    const next = [...media, p]
+    setMedia(next)
+    onMediaPathsChange?.(next)
     setManualPath('')
     setNote('已添加素材路径（请确保文件确实存在）')
   }
@@ -171,20 +182,30 @@ export default function PublishPanel({ draft, adapted }: Props) {
     setResults([])
     setNote('')
 
+    // 同一份字段映射：镜像预览显示的值 → 发布时填进 B站 真实后台
+    const biliCtx: FieldContext = { draft, adapted: adapted.bilibili, media, overrides: fieldOverrides }
+    const mapping: MappingPayload = buildMappingPayload(biliCtx)
+
     // 每个平台用它自己适配后的文案 + 选中的素材
     const targets = [...selected].map(p => {
       const adaptedKey: PlatformKey = p === 'wechat' ? 'channels' : p as PlatformKey
       const a = adapted[adaptedKey]
-      return {
-        platform: p,
-        content: {
-          title: a?.title || draft.title,
-          body: a?.body || draft.body,
-          tags: a?.topics || draft.topics,
-          media,
-          kind: draft.contentType,
-        },
+      const c = {
+        title: a?.title || draft.title,
+        body: a?.body || draft.body,
+        tags: a?.topics || draft.topics,
+        media,
+        kind: draft.contentType,
       }
+      // 在镜像预览里改过的标题/简介/标签，发布时用改后的值
+      if (p === 'bilibili') {
+        c.title = mapping.title?.value ?? c.title
+        c.body = mapping.description?.value ?? c.body
+        if (mapping.tags?.value !== undefined) {
+          c.tags = mapping.tags.value.split(/[,，\n]/).map(t => t.trim()).filter(Boolean)
+        }
+      }
+      return { platform: p, content: c, ...(p === 'bilibili' ? { mapping } : {}) }
     })
     const content = {
       title: draft.title, body: draft.body, tags: draft.topics,

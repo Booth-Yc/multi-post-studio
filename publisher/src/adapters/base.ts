@@ -161,6 +161,48 @@ async function findFirst(page: Page, selectors: string[]): Promise<Locator | nul
 }
 
 /**
+ * 按界面「镜像后台预览」送来的同一张字段映射表填真实后台。
+ * 只填表里带定位规则、且不需要人工确认的字段；没填成功的交给原有候选兜底。
+ * 这样"预览里看到什么"和"后台填什么"是同一个来源，不存在第二套翻译。
+ */
+export async function fillFromMapping(
+  page: Page,
+  mapping: import('../types.js').FieldMapping | undefined,
+): Promise<{ title: boolean; body: boolean; tags: boolean }> {
+  const done = { title: false, body: false, tags: false };
+  if (!mapping) return done;
+  for (const [id, entry] of Object.entries(mapping)) {
+    if (!entry.value?.trim() || entry.manual || !entry.selectors?.length) continue;
+    try {
+      if (entry.kind === 'tags') {
+        const input = await findFirst(page, entry.selectors);
+        if (!input) continue;
+        for (const raw of entry.value.split(/[,，\n]/).map(t => t.trim().replace(/^#/, '')).filter(Boolean)) {
+          await input.fill(raw);
+          await input.press('Enter');
+          await page.waitForTimeout(200);
+        }
+        done.tags = true;
+      } else if (entry.kind === 'text' || entry.kind === 'textarea') {
+        const ok = await fillFirst(page, entry.selectors, entry.value);
+        if (id === 'title') done.title = ok;
+        if (id === 'description') done.body = ok;
+      } else if (entry.kind === 'select') {
+        const l = await findFirst(page, entry.selectors);
+        if (!l) continue;
+        const tag = await l.evaluate(el => el.tagName.toLowerCase()).catch(() => '');
+        if (tag === 'select') await l.selectOption({ label: entry.value }).catch(() => {});
+        else {
+          await l.click().catch(() => {});
+          await page.getByText(entry.value, { exact: true }).first().click({ timeout: 3000 }).catch(() => {});
+        }
+      }
+    } catch { /* 单个字段失败不影响其他字段，后面还有兜底 */ }
+  }
+  return done;
+}
+
+/**
  * B站是两步式投稿页（页面实测）：
  *   第一步只有「上传视频」按钮和 3 个隐藏 file 框，没有标题框、没有投稿按钮；
  *   视频传完才进入第二步「填稿件信息」页，那里才有标题/简介/标签/分区/立即投稿。
@@ -181,7 +223,9 @@ export class BilibiliAdapter extends BaseAdapter {
     if (!content.media.length) {
       throw new Error('B站视频投稿必须先选择视频文件。已中止，未点提交。');
     }
-    await page.locator(sel.upload).first().setInputFiles(content.media);
+    // 映射表里若校准过视频框的定位规则，优先用它
+    const uploadSel = opts.mapping?.video?.selectors?.[0] || sel.upload;
+    await page.locator(uploadSel).first().setInputFiles(content.media);
     try {
       await page.waitForFunction(BILI_FORM_READY, undefined, { timeout: 300000 });
     } catch {
@@ -190,17 +234,19 @@ export class BilibiliAdapter extends BaseAdapter {
     await page.waitForTimeout(1500);
 
     // —— 阶段 2：填稿件信息 ——
-    if (content.title) {
+    // 先按"镜像预览"送来的同一张字段映射表填；没覆盖到的字段再用内置候选兜底
+    const filled = await fillFromMapping(page, opts.mapping);
+    if (!filled.title && content.title) {
       await fillFirst(page, [
         'input[placeholder*="标题"]', 'input[class*="title"]', '.video-title input',
       ], content.title);
     }
-    if (content.body) {
+    if (!filled.body && content.body) {
       await fillFirst(page, [
         'textarea[placeholder*="简介"]', '[contenteditable="true"]', 'textarea',
       ], content.body);
     }
-    if (content.tags.length) {
+    if (!filled.tags && content.tags.length) {
       const tagInput = await findFirst(page, [
         'input[placeholder*="标签"]', 'input[class*="tag"]', 'input[placeholder*="话题"]',
       ]);

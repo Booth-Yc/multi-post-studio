@@ -107,7 +107,7 @@ function adaptDouyin(draft: Draft): PlatformResult {
   }
 }
 
-// B站：标题≤80、简介≤250、标签≤10 且总长≤200、话题≤1、分区不可改、双比例封面
+// B站：标题≤80、简介≤2000（2026-12-21 真实后台实测 0/2000）、标签≤10、话题≤1、分区不可改、双比例封面
 function adaptBilibili(draft: Draft): PlatformResult {
   const warnings: string[] = []
   const checks: string[] = []
@@ -115,8 +115,8 @@ function adaptBilibili(draft: Draft): PlatformResult {
   const t = truncate(draft.title, 80)
   if (t.cut) warnings.push('标题超过 80 字，已自动截断（B站接口上限）')
 
-  const body = truncate(draft.body, 250)
-  if (body.cut) warnings.push('简介超过 250 字，已自动截断（B站接口上限）')
+  const body = truncate(draft.body, 2000)
+  if (body.cut) warnings.push('简介超过 2000 字，已自动截断（B站发布页实测上限）')
 
   // 标签最多 10 个，总长不超过 200 字
   const picked: string[] = []
@@ -130,11 +130,12 @@ function adaptBilibili(draft: Draft): PlatformResult {
   }
   if (draft.topics.length > picked.length) warnings.push(`话题数与总长超过 B站上限（10 个 / 200 字），已截取前 ${picked.length} 个`)
 
+  checks.push('创作声明必填：在后台下拉里选符合稿件内容的声明')
   checks.push('分区必须选对：投递后不能改，选错只能删了重投')
-  checks.push('话题最多 1 个且投递后不能改，没把握就不加')
-  checks.push('封面传两张：4:3（列表页）和 16:9（播放页），勾「双比例同步改动」')
+  checks.push('参与话题最多 1 个且投递后不能改，没把握就不加')
+  checks.push('封面制作里确认 4:3（首页推荐）与 16:9（个人空间）两种比例，可勾「双比例同步改动」')
   if (draft.contentType === 'video') {
-    checks.push('视频推荐 1920×1080、码率 6–12Mbps；新号单日最多 5 个稿件')
+    checks.push('视频网页端 16G / 10 小时以内，推荐 MP4/MOV/MKV、H.264/H.265、aac 音频')
   }
 
   return {

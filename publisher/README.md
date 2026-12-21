@@ -57,6 +57,25 @@ npm run verify  # 一键发布全链路：图文发3平台 + 视频发2平台，
 
 判断口诀不变：结果写「模拟发布成功」= 没发；写「发布成功」= 真发了。真发后仍建议到创作中心复核一次。
 
+## 镜像后台预览 → 字段映射 → 真发（v0.3，B站先跑通）
+
+用户要的是"预览里看到什么，后台就填什么"，中间不能有第二套翻译。做法是**一张字段映射表当唯一数据源**：
+
+```
+app/src/field-schema.ts  （B站发布页实测字段表：板块 / 上限 / 必填 / 定位规则）
+   ├─ 往左：右侧「平台预览 → 镜像后台」按它渲染成和 B站创作中心一样的表单，可直接改值
+   └─ 往右：一键发布时把「字段值 + 定位规则」打包成 mapping，随 /api/publish 送给引擎
+              → scheduler 透传 → BilibiliAdapter 阶段 2 的 fillFromMapping 按表填真实后台
+```
+
+- 表里每个字段记四样：后台叫什么、上限多少、值来自母版哪一格、在页面上怎么定位（**选择器** = 页面元素的定位规则）。
+- 在镜像预览里改过的值存 `localStorage`，发布时标题/简介/标签同时覆盖 `content`，其余字段随 `mapping` 传给引擎。
+- 标记 `manual` 的字段（分区、创作声明、封面、定时发布等）**不自动填**：程序不替你猜需要人工判断的选项，仍由有头浏览器里本人确认。
+- 没定位规则或没填成功的字段，沿用 `BilibiliAdapter` 原有的多候选选择器兜底；演示模式不套用真实后台的映射表。
+- 单测 `tests/field-mapping.test.ts` 用真实浏览器验证"按表填标题/简介/标签、标签逐个回车、人工字段不动"。
+
+字段清单与实测依据见 `docs/PLATFORM_RULES.md` 的「3.3b B站发布页实测字段清单」。
+
 ## 真实平台落地（需要你本人授权，我无法代做）
 
 演示模式用的是本地模拟页。要真发到平台，按下面步骤：
@@ -102,7 +121,7 @@ POST /api/publish
 | `POST /api/logout` | 删除某平台登录态 |
 | `POST /api/media/upload?name=xx.mp4` | 素材文件本体 → 本机绝对路径（不联网） |
 | `POST /api/calibrate` | 只读投稿页元素清单 + 本机截图，绝不提交 |
-| `POST /api/publish` | 一键发布（支持每平台独立文案、选择器覆盖、提交前暂停） |
+| `POST /api/publish` | 一键发布（支持每平台独立文案、字段映射 `targets[].mapping`、选择器覆盖、提交前暂停） |
 
 `/api/publish` 的 `options` 还支持：`selectors`（按平台覆盖选择器）、`pauseMs`（提交前暂停毫秒数）、`headless`、`retries`、`jitterMs`。
 | `GET /api/report/:id` | 查询发布结果 |
@@ -112,8 +131,8 @@ POST /api/publish
 ```
 界面(React) ──HTTP──> 引擎(index.ts)
                         ├─ session-store.ts   登录态 AES-256-GCM 加密
-                        ├─ scheduler.ts       串行调度 + 随机间隔 + 重试 + 结果回收
-                        └─ adapters/          四平台发布适配器（选择器可覆盖）
+                        ├─ scheduler.ts       串行调度 + 随机间隔 + 重试 + 结果回收 + 映射透传
+                        └─ adapters/          四平台发布适配器（选择器可覆盖、按映射表填表）
 ```
 
 `mock/server.ts` 是四个本地模拟发布页，仅供演示和端到端验证，不碰真实平台。

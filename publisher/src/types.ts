@@ -16,6 +16,21 @@ export interface PostContent {
   kind: ContentKind;
 }
 
+/**
+ * 字段映射条目：界面「镜像后台预览」里的一个字段，对应真实后台的一个输入框。
+ * 表里带着定位规则（选择器），发布时引擎照着这张表把 value 填进后台。
+ */
+export interface FieldMappingEntry {
+  value: string;
+  kind: string;
+  selectors?: string[];
+  required?: boolean;
+  /** 需要人工在后台确认，程序不自动填 */
+  manual?: boolean;
+}
+
+export type FieldMapping = Record<string, FieldMappingEntry>;
+
 /** 单个平台的发布配置（勾选哪个平台、用哪个账号） */
 export interface PublishTarget {
   platform: Platform;
@@ -23,6 +38,8 @@ export interface PublishTarget {
   account?: string;
   /** 可选：该平台专用的适配后内容（标题/正文/标签）；不填则用全局 content */
   content?: PostContent;
+  /** 可选：镜像预览同款字段映射表，发布时按它填真实后台 */
+  mapping?: FieldMapping;
 }
 
 /** 单条发布结果 */
@@ -79,6 +96,8 @@ export interface AdapterOptions {
   pauseMs?: number;
   /** 选择器覆盖：平台改版后在这里改，不用动逻辑代码 */
   selectors?: Record<string, string>;
+  /** 镜像预览同款字段映射表（B站 两步式投稿页按它填表） */
+  mapping?: FieldMapping;
 }
 
 /** 引擎运行配置 */
