@@ -75,13 +75,6 @@ const SECTIONS_BILI: SectionDef[] = [
   { key: 'submit', title: '提交', description: '存草稿 / 立即投稿' },
 ]
 
-const SECTIONS_SIMPLE: SectionDef[] = [
-  { key: 'upload', title: '上传', description: '视频文件与封面都在这里选；选完会立刻同步到下方「一键发布」的素材。' },
-  { key: 'basic', title: '内容信息', description: '标题、正文、话题已按这家平台的规则自动转换，也能在这里直接改。' },
-  { key: 'extra', title: '更多设置', description: '按稿件情况选择，留空的项程序不会替你猜。' },
-  { key: 'submit', title: '提交', description: '预览里不真提交，用下方「一键发布」。' },
-]
-
 /** 抖音「发布视频」真实页面的板块划分（2026-12-21 截图实测） */
 const SECTIONS_DOUYIN: SectionDef[] = [
   { key: 'upload', title: '上传视频', description: '顶部三个提示：视频大小和格式（1 小时内 / 16G 内）、视频画质（支持 4K）、视频画幅；点「上传视频」或把文件拖进来。' },
@@ -89,6 +82,15 @@ const SECTIONS_DOUYIN: SectionDef[] = [
   { key: 'extra', title: '扩展信息', description: '视频章节、添加标签（位置 + 热点词）、关联热点。' },
   { key: 'publish', title: '发布设置', description: '谁可以看、保存权限、发布时间，都是单选，页面默认已选好。' },
   { key: 'submit', title: '提交', description: '底部「发布 / 暂存离开」两个按钮；预览里不真提交，用下方「一键发布」。' },
+]
+
+/** 小红书「发布笔记 > 上传视频」真实页面的板块划分（2026-12-21 截图实测） */
+const SECTIONS_XHS: SectionDef[] = [
+  { key: 'upload', title: '上传视频', description: '顶部四个标签页「上传视频 / 上传图文 / 写长文 / 发播客」，当前是上传视频；拖拽或点「上传视频」，支持 4 小时以内、最大 20GB，推荐 mp4/mov。' },
+  { key: 'basic', title: '笔记内容', description: '标题、正文、话题已从左边母版映射过来；封面可「设置封面」选本机图或用「智能推荐封面」一键生成，还有 PK封面。' },
+  { key: 'extra', title: '内容设置与组件', description: '添加章节、加入合集、原创声明、内容类型声明，以及添加地点/群聊/投票等组件、关联活动、店内商品，按稿件情况选。' },
+  { key: 'publish', title: '更多设置', description: '公开可见（默认）、定时发布开关，按稿件情况选。' },
+  { key: 'submit', title: '提交', description: '底部「暂存离开 / 发布笔记」两个按钮；预览里不真提交，用下方「一键发布」。' },
 ]
 
 /** 视频号「发表动态」真实页面的板块划分（2026-12-21 截图实测） */
@@ -179,22 +181,76 @@ export const BILIBILI_FIELDS: FieldDef[] = [
     hint: '页面引导气泡：「信息填写后，就可投稿！不需等待上传完成哦~」' },
 ]
 
-/** 小红书：视频笔记 */
+/**
+ * 小红书「发布笔记 > 上传视频」：字段顺序、名称、占位文字按 2026-12-21 用户提供的四张真实截图。
+ * 注意：话题是正文框里的 #话题 按钮（点联想气泡才生效），没有独立话题输入框，
+ * 所以话题字段设为 note 并在发布时并入正文值（和抖音/视频号一致）。
+ */
 const XHS_FIELDS: FieldDef[] = [
+  // ===== 上传视频 =====
   { id: 'video', label: '视频文件', section: 'upload', kind: 'file', required: true, source: 'media', upload: 'video',
-    hint: '5 分钟以内、MP4/MOV；封面建议 3:4 竖版', selectors: ['input[type="file"][accept*="video"]', 'input[type="file"]'] },
-  { id: 'cover', label: '封面', section: 'upload', kind: 'cover', required: true, source: 'cover', upload: 'cover',
-    hint: '3:4 竖版封面，点击可直接选本机图片', selectors: ['input[type="file"][accept*="image"]', 'input[type="file"]'] },
+    hint: '拖拽视频到此或点「上传视频」；支持时长 4 小时以内、最大 20GB；推荐 mp4/mov；超过 1080P 用网页端上传画质更清晰',
+    selectors: ['input[type="file"][accept*="video"]', 'input[type="file"]'] },
+
+  // ===== 笔记内容 =====
+  {
+    id: 'cover', label: '设置封面', section: 'basic', kind: 'cover', required: true,
+    source: 'cover', upload: 'cover',
+    hint: '默认提取视频第一帧作为封面；点「设置封面」选本机图片，或点「智能推荐封面」一键生成三套方案；还有 PK封面开关。左边母版封面默认填这里，可单独换',
+    selectors: ['input[type="file"][accept*="image"]', 'input[type="file"]'],
+  },
   { id: 'title', label: '标题', section: 'basic', kind: 'text', required: true, source: 'adapted.title', max: 20, unit: '字',
-    hint: '超过 20 字会被平台截断', selectors: ['input[placeholder*="标题"]', '[contenteditable="true"][data-placeholder*="标题"]'] },
-  { id: 'description', label: '正文', section: 'basic', kind: 'textarea', source: 'adapted.body', max: 1000, unit: '字',
-    hint: '含话题在内共 1000 字', selectors: ['[contenteditable="true"]', 'textarea'] },
-  { id: 'tags', label: '话题', section: 'basic', kind: 'tags', source: 'adapted.topics', max: 10, unit: '个',
-    hint: '输入后从联想列表点选才算真正带上话题', selectors: ['input[placeholder*="话题"]', '[contenteditable="true"]'] },
-  { id: 'aiDecl', label: 'AI 辅助创作标注', section: 'extra', kind: 'switch', source: 'draft.aiAssisted',
-    hint: '来自母版「用了 AI 辅助创作」开关；平台要求如实标注' },
-  { id: 'location', label: '地理位置', section: 'extra', kind: 'text', source: 'draft.location',
-    hint: '来自母版，可留空', selectors: ['input[placeholder*="位置"]', '[class*="location"] input'] },
+    hint: '占位文字「填写标题会有更多赞哦」，右侧有「智能标题」下拉；20 字硬上限，核心词请前置',
+    selectors: ['input[placeholder*="填写标题会有更多赞哦"]', 'input[placeholder*="标题"]', '[contenteditable="true"][data-placeholder*="标题"]'] },
+  { id: 'description', label: '正文', section: 'basic', kind: 'textarea', required: true, source: 'adapted.body', max: 1000, unit: '字',
+    hint: '占位文字「输入正文描述，真诚有价值的分享予人温暖」，计数 0/1000；话题在正文框里点 #话题 添加',
+    selectors: ['[contenteditable="true"]', 'textarea'] },
+  { id: 'tags', label: '话题', section: 'basic', kind: 'note', source: 'adapted.topics',
+    hint: '正文框下方有 #话题 / @用户 / @表情 按钮和推荐话题（#生活美学 等）；话题会并入正文，计数含在 1000 字内',
+    selectors: ['button:has-text("话题")', 'text=话题'] },
+
+  // ===== 内容设置与组件 =====
+  { id: 'chapter', label: '添加章节', section: 'extra', kind: 'note', source: 'manual', manual: true,
+    hint: '清晰的视频结构提升观看体验，有助于完播率；可点「智能生成章节」' },
+  { id: 'collection', label: '加入合集', section: 'extra', kind: 'select', source: 'manual', manual: true,
+    hint: '汇集系列视频，有利于连续性观看；可点「创建合集」',
+    selectors: ['[class*="collection"]', 'text=加入合集'] },
+  { id: 'original', label: '原创声明', section: 'extra', kind: 'switch', source: 'draft.aiAssisted',
+    hint: '开关，页面默认关；母版勾了「用了 AI 辅助创作」时会打开，按稿件实际情况确认' },
+  { id: 'contentDecl', label: '添加内容类型声明', section: 'extra', kind: 'select', source: 'manual', manual: true,
+    hint: '下拉「添加内容类型声明」，按稿件情况选',
+    selectors: ['[class*="declaration"]', 'text=内容类型声明'] },
+  { id: 'location', label: '添加地点', section: 'extra', kind: 'text', source: 'draft.location',
+    hint: '「添加组件」里的「添加地点」；来自母版地理位置，可留空',
+    selectors: ['input[placeholder*="地点"]', '[class*="location"] input'] },
+  { id: 'group', label: '选择群聊', section: 'extra', kind: 'select', source: 'manual', manual: true,
+    hint: '「添加组件」里的「选择群聊」，按稿件情况选' },
+  { id: 'quoteNote', label: '引用笔记', section: 'extra', kind: 'note', source: 'manual', manual: true,
+    hint: '「添加组件」里的「引用笔记」，按稿件情况选' },
+  { id: 'vote', label: '添加投票', section: 'extra', kind: 'note', source: 'manual', manual: true,
+    hint: '「添加组件」里的「添加投票」，按稿件情况选' },
+  { id: 'livePreview', label: '关联直播预告', section: 'extra', kind: 'note', source: 'manual', manual: true,
+    hint: '「添加组件」里的「关联直播预告」，按稿件情况选' },
+  { id: 'markFriend', label: '标记地点或朋友', section: 'extra', kind: 'note', source: 'manual', manual: true,
+    hint: '「添加组件」里的「标记地点或朋友」，按稿件情况选' },
+  { id: 'route', label: '添加路线', section: 'extra', kind: 'note', source: 'manual', manual: true,
+    hint: '「添加组件」里的「添加路线」，按稿件情况选' },
+  { id: 'activity', label: '关联活动', section: 'extra', kind: 'note', source: 'manual', manual: true,
+    options: ['RED精选作者评选', '此刻存档计划'],
+    hint: '页面展示了 RED精选作者评选、此刻存档计划，点「关联」参加；按稿件情况选' },
+  { id: 'shopProduct', label: '店内商品', section: 'extra', kind: 'note', source: 'manual', manual: true,
+    hint: '「选择我店铺内的商品」，点「添加商品」关联；有店铺且要带货才用' },
+
+  // ===== 更多设置 =====
+  { id: 'visibility', label: '公开可见', section: 'publish', kind: 'select', source: 'manual', manual: true,
+    options: ['公开可见', '仅自己可见'],
+    hint: '下拉，页面默认「公开可见」',
+    selectors: ['[class*="permission"] input', 'text=公开可见'] },
+  { id: 'scheduled', label: '定时发布', section: 'publish', kind: 'switch', source: 'manual', manual: true,
+    hint: '开关，页面默认关（立即发布）' },
+
+  // ===== 提交 =====
+  { id: 'saveDraft', label: '暂存离开', section: 'submit', kind: 'action', source: 'manual', manual: true },
   { id: 'submit', label: '发布笔记', section: 'submit', kind: 'action', source: 'manual', manual: true },
 ]
 
@@ -317,8 +373,8 @@ const CHANNELS_FIELDS: FieldDef[] = [
 export const PLATFORM_SCHEMAS: Record<PlatformKey, PlatformSchema> = {
   xiaohongshu: {
     key: 'xiaohongshu', name: '小红书', color: '#ff2e4d', soft: '#fff0f2',
-    coverRatio: '3:4 竖版', mediaRule: '5 分钟内 · MP4/MOV',
-    calibrated: false, sections: SECTIONS_SIMPLE, fields: XHS_FIELDS,
+    coverRatio: '3:4 竖版（1080×1440）', mediaRule: '4 小时内 · ≤20GB · MP4/MOV',
+    calibrated: true, sections: SECTIONS_XHS, fields: XHS_FIELDS,
   },
   douyin: {
     key: 'douyin', name: '抖音', color: '#161823', soft: '#f0f0f2',
@@ -444,7 +500,8 @@ export function buildMappingPayload(ctx: FieldContext, platform: PlatformKey = c
     const isFile = f.kind === 'cover' || f.kind === 'file'
     let value = isFile ? resolveFieldPath(f, ctx) : resolveFieldValue(f, ctx)
     // 视频号/抖音没有独立话题输入框：话题要打进「描述/简介」框里，
-    // 所以把母版话题并到该平台正文字段的值末尾（这两个平台的话题字段都是 note，不单独映射）
+    // 所以把母版话题并到该平台正文字段的值末尾（这两家的话题字段都是 note，不单独映射）。
+    // 小红书的话题已在适配层 adaptXiaohongshu 并入正文，这里不再重复并入。
     const inlineTopicPlatforms = ['channels', 'douyin']
     const bodyIds = ['description', 'caption']
     if (inlineTopicPlatforms.includes(platform) && bodyIds.includes(f.id)) {

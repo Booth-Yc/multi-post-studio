@@ -9,11 +9,15 @@ import { setStage } from '../run-state.js';
 /** 平台默认选择器（真实平台创作中心）。平台改版后由外部 selectors 覆盖。 */
 export const DEFAULT_SELECTORS: Record<Platform, Record<string, string>> = {
   xiaohongshu: {
-    title: 'input[placeholder*="标题"]',
-    body: '[contenteditable="true"]',
+    // 小红书「发布笔记」实测（2026-12-21 截图）：标题占位「填写标题会有更多赞哦」，
+    // 正文编辑器是 contenteditable，话题在正文框里点 #话题 按钮（没有独立话题输入框），
+    // 底部按钮是「发布笔记」/「暂存离开」。
+    title: 'input[placeholder*="填写标题会有更多赞哦"], input[placeholder*="标题"]',
+    body: '[contenteditable="true"], textarea',
+    // 话题已并入正文，这里不给独立话题框填值；命中按钮时 fill 会失败，交给 fillFromMapping 的兜底跳过
     tags: 'input[placeholder*="话题"]',
-    upload: 'input[type="file"]',
-    submit: 'button:has-text("发布")',
+    upload: 'input[type="file"][accept*="video"], input[type="file"]',
+    submit: 'button:has-text("发布笔记"), button:has-text("发布")',
   },
   douyin: {
     // 抖音「发布视频」实测（2026-12-21 截图）：作品描述框上半是标题（占位「填写作品标题」），

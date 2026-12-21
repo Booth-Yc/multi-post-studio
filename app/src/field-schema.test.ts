@@ -120,6 +120,36 @@ test('母版封面自动映射到没单独选封面的平台，单独选过的�
   assert.equal(buildMappingPayload(own).cover.value, '/tmp/B站专属.jpg')
 })
 
+test('小红书字段按真实发布页：标题20/正文1000、话题并入正文、封面可设置、上限20GB/4小时', () => {
+  const s = PLATFORM_SCHEMAS.xiaohongshu
+  assert.equal(s.calibrated, true)
+  assert.ok(s.coverRatio.includes('3:4'))
+  assert.ok(s.mediaRule.includes('20GB') && s.mediaRule.includes('4 小时'))
+  const byId = Object.fromEntries(s.fields.map(f => [f.id, f]))
+  for (const id of ['video', 'cover', 'title', 'description', 'tags', 'chapter', 'collection', 'original', 'contentDecl', 'location', 'group', 'quoteNote', 'vote', 'livePreview', 'markFriend', 'route', 'activity', 'shopProduct', 'visibility', 'scheduled', 'saveDraft', 'submit']) {
+    assert.ok(byId[id], `小红书缺字段 ${id}`)
+  }
+  assert.equal(byId.title.max, 20)
+  assert.equal(byId.description.max, 1000)
+  assert.equal(byId.title.source, 'adapted.title')
+  assert.equal(byId.description.source, 'adapted.body')
+  assert.equal(byId.tags.kind, 'note', '话题是正文框里的按钮，不单独映射')
+  assert.ok(byId.video.hint?.includes('20GB'))
+  assert.ok(byId.video.hint?.includes('4 小时'))
+  assert.ok(byId.cover.hint?.includes('智能推荐封面'))
+  // 板块顺序与真实页面一致，含「更多设置」
+  assert.deepEqual(s.sections.map(x => x.key), ['upload', 'basic', 'extra', 'publish', 'submit'])
+  // 话题在适配层已并入正文，映射里不带独立话题、正文值含话题
+  const draft = defaultDraft()
+  const c: FieldContext = {
+    platform: 'xiaohongshu', draft, adapted: adapt(draft).platforms.xiaohongshu,
+    media: ['/tmp/v.mp4'], overrides: {},
+  }
+  const m = buildMappingPayload(c, 'xiaohongshu')
+  assert.equal(m.tags, undefined, '话题不该单独进映射')
+  assert.ok(m.description.value.includes(c.adapted.topics[0].replace(/^#| /g, '')), '正文值应含话题')
+})
+
 test('抖音字段按真实发布页：标题30/简介1000、话题并入简介、封面双比例、上限16G', () => {
   const s = PLATFORM_SCHEMAS.douyin
   assert.equal(s.calibrated, true)

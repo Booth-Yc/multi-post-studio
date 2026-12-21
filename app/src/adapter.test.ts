@@ -49,12 +49,12 @@ test('AI 辅助会在小红书生成标注检查项', () => {
   assert.ok(r.platforms.xiaohongshu.checks.some(c => c.includes('AI 辅助创作')))
 })
 
-test('视频超 5 分钟触发母版提醒', () => {
+test('视频超 1 小时触发母版提醒（四家里最严的是抖音 1 小时）', () => {
   const d = defaultDraft()
   d.contentType = 'video'
-  d.videoSeconds = 600
+  d.videoSeconds = 7200
   const r = adapt(d)
-  assert.ok(r.masterIssues.some(i => i.includes('5 分钟')))
+  assert.ok(r.masterIssues.some(i => i.includes('1 小时')))
 })
 
 test('B站简介按真实后台实测 2000 字上限截断', () => {

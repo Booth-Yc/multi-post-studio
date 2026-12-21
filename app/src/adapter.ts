@@ -24,15 +24,16 @@ function formatTopics(topics: string[], style: 'hash' | 'plain'): string[] {
     .map(t => style === 'hash' ? `#${t}` : t)
 }
 
-// 母版体检：按最严格的平台（小红书）标准检查
+// 母版体检：按最严格的平台（小红书标题 20 字）标准检查
 function checkMaster(draft: Draft): string[] {
   const issues: string[] = []
   const titleLen = charCount(draft.title)
   if (titleLen > 20) {
     issues.push(`标题 ${titleLen} 字，超过小红书 20 字硬上限，适配时会自动截断（建议母版就写 20 字内）`)
   }
-  if (draft.contentType === 'video' && draft.videoSeconds > 300) {
-    issues.push(`视频 ${Math.round(draft.videoSeconds / 60)} 分钟，超过小红书企业号 5 分钟上限，建议母版控制在 5 分钟内`)
+  // 四家发布页实测后，时长最严的是抖音 1 小时；小红书已放宽到 4 小时。超过 1 小时提醒按最严的那家来。
+  if (draft.contentType === 'video' && draft.videoSeconds > 3600) {
+    issues.push(`视频 ${Math.round(draft.videoSeconds / 60)} 分钟，超过抖音 1 小时上限（四家里最严），建议母版控制在 1 小时内`)
   }
   if (draft.topics.length === 0) {
     issues.push('还没填话题，四个平台都建议至少带 2–3 个话题')
@@ -43,7 +44,7 @@ function checkMaster(draft: Draft): string[] {
   return issues
 }
 
-// 小红书：标题 20 字硬上限、正文 1000 字、10 个话题、AI 标注、3:4 封面
+// 小红书：标题 20 字硬上限、正文（含话题）1000 字、话题在正文框点 #话题、3:4 封面（2026-12-21 发布页截图实测）
 function adaptXiaohongshu(draft: Draft): PlatformResult {
   const warnings: string[] = []
   const checks: string[] = []
@@ -54,21 +55,23 @@ function adaptXiaohongshu(draft: Draft): PlatformResult {
     warnings.push('标题偏短，小红书搜索权重集中在前 10 字，建议把核心关键词放进来')
   }
 
-  const body = truncate(draft.body, 1000)
-  if (body.cut) warnings.push('正文超过 1000 字，已自动截断')
-
+  // 话题是正文框里的 #话题 按钮，没有独立话题框，所以按 1000 字上限把话题并进正文算总长
   const topics = formatTopics(draft.topics.slice(0, 10), 'hash')
   if (draft.topics.length > 10) warnings.push(`原有 ${draft.topics.length} 个话题，小红书最多 10 个，已取前 10 个`)
+  const topicText = topics.length ? `\n\n${topics.join(' ')}` : ''
+  const body = truncate(draft.body + topicText, 1000)
+  if (body.cut) warnings.push('正文（含话题）超过 1000 字，已自动截断')
 
   if (draft.aiAssisted) {
-    checks.push('用了 AI 辅助：发布页必须勾选「AI 辅助创作」，纯 AI 内容正文开头要标注')
+    checks.push('用了 AI 辅助创作：发布页「原创声明」要如实打开，「添加内容类型声明」按实际情况选，纯 AI 内容正文开头主动标注')
   }
   checks.push('检查无广告法极限词（最/第一/100%/顶级/万能）')
   checks.push('检查图片无其他平台水印、正文无微信/手机号/二维码等站外导流')
+  checks.push('话题在正文框里点 #话题 从联想气泡点选才算带上，直接打字不算')
   if (draft.contentType === 'video') {
-    checks.push('视频格式 MP4/MOV、9:16 或 3:4、25–30 帧')
+    checks.push('发布页实测：4 小时以内、最大 20GB，推荐 mp4/mov；超过 1080P 用网页端上传画质更清晰')
   }
-  if (draft.location) checks.push(`发布时加上地理位置：${draft.location}`)
+  if (draft.location) checks.push(`发布时可在「添加组件 > 添加地点」加上：${draft.location}`)
 
   return {
     key: 'xiaohongshu', name: '小红书',

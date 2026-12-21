@@ -45,8 +45,8 @@ export const MEDIA_LIMITS: Record<LimitPlatform, MediaLimit> = {
     note: '抖音创作者中心「发布视频」页实测：1 小时以内、16G 以内，鼓励原生中长视频（2026-12-21 用户截图一手）；取代早前 4GB 的说法',
   },
   xiaohongshu: {
-    bytes: 16 * GB, label: '16GB', platformName: '小红书',
-    note: '官方帮助中心未公布明确的文件大小上限，这里不额外卡大小，最终以发布页实际显示为准',
+    bytes: 20 * GB, label: '20GB', platformName: '小红书',
+    note: '小红书创作服务平台「上传视频」页实测：支持时长 4 小时以内、最大 20GB，推荐 mp4/mov（2026-12-21 用户截图一手）；超过 1080P 用网页端上传画质更清晰',
   },
   wechat: {
     bytes: 20 * GB, label: '20GB', platformName: '视频号',

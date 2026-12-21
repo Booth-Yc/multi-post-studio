@@ -16,7 +16,8 @@ test('B站网页端上限是 16GB，且能容纳大于 2GB 的视频', () => {
 
 test('四平台各按自己的规则，视频号界面键 channels 与引擎键 wechat 等价', () => {
   assert.equal(limitFor('douyin').bytes, 16 * GB, '抖音发布页实测 16G');
-  assert.equal(limitFor('xiaohongshu').bytes, 16 * GB);
+  assert.equal(limitFor('xiaohongshu').bytes, 20 * GB, '小红书发布页实测 20GB/4小时');
+  assert.equal(limitFor('xiaohongshu').label, '20GB');
   assert.equal(limitFor('wechat').bytes, limitFor('channels').bytes);
   assert.equal(limitFor('wechat').bytes, 20 * GB, '视频号发布页实测 20GB');
   assert.ok(limitFor('default').bytes >= 16 * GB, '通用素材不额外卡大小');
