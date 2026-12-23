@@ -6,26 +6,23 @@
  * 右边每格都能真操作：封面/视频点一下就选本机文件、标题正文直接改、
  * 标签可增删、下拉可选项，改完的值和发布时填进后台的值来自同一张映射表。
  */
-import { useEffect, useRef, useState } from 'react'
+import {useState} from 'react'
 import type { PlatformKey, PlatformResult } from './types'
 import {
   PLATFORM_SCHEMAS, coverSourceOf, fieldCounter, fieldFilled, resolveFieldPath, resolveFieldValue,
 } from './field-schema'
 import type { FieldContext, FieldDef, SectionKey } from './field-schema'
-import { assetName, engineOnline, uploadAsset } from './media-upload'
-import type { PickedAsset } from './media-upload'
+import {assetName} from './media-upload'
 import './PlatformMirror.css'
 
 interface Props {
   platform: PlatformKey
   ctx: FieldContext
   result: PlatformResult
-  /** 母版封面的小缩略图，让四家预览里都能直接看到图 */
-  masterThumb?: string
+  coverEditor:React.ReactNode
   onOverride: (id: string, value: string) => void
   onClear: () => void
-  /** 在预览里选了封面/视频文件，交给上层同步到「一键发布」的素材 */
-  onAssetSelected: (kind: 'cover' | 'video', asset: PickedAsset) => void
+
 }
 
 function sourceText(f: FieldDef, ctx: FieldContext): string {
@@ -49,44 +46,21 @@ function badgeOf(f: FieldDef, overridden: boolean) {
   return { text: '自动映射', cls: 'auto' }
 }
 
-export default function PlatformMirror({ platform, ctx, result, masterThumb, onOverride, onClear, onAssetSelected }: Props) {
+export default function PlatformMirror({ platform, ctx, result, coverEditor, onOverride, onClear }: Props) {
   const schema = PLATFORM_SCHEMAS[platform]
   const [showMap, setShowMap] = useState(false)
-  const [engineOn, setEngineOn] = useState(false)
-  const [busy, setBusy] = useState('')
-  const [note, setNote] = useState('')
-  const [previews, setPreviews] = useState<Record<string, string>>({})
-  const [tagDraft, setTagDraft] = useState('')
-  const coverInput = useRef<HTMLInputElement>(null)
-  const videoInput = useRef<HTMLInputElement>(null)
 
-  useEffect(() => { engineOnline().then(setEngineOn) }, [])
+  const [tagDraft, setTagDraft] = useState('')
+
 
   const isPlainNote = (f: FieldDef) => f.kind === 'note' && !f.options?.length
   const fieldsOf = (key: SectionKey) => schema.fields.filter(f => f.section === key)
   const plainNotes = schema.fields.filter(isPlainNote)
+  const current=(source:string)=>{const f=schema.fields.find(f=>f.source===source);return f?resolveFieldValue(f,ctx):''}
   const required = schema.fields.filter(f => f.required)
   const ready = required.filter(f => fieldFilled(f, ctx)).length
   const edited = Object.keys(ctx.overrides).length
 
-  /** 选文件 → 存到本机引擎目录拿绝对路径 → 同步给发布面板 */
-  const pickFile = async (kind: 'cover' | 'video', file?: File) => {
-    if (!file) return
-    setBusy(kind)
-    setNote('')
-    try {
-      const asset = await uploadAsset(file, engineOn, platform)
-      if (asset.previewUrl) setPreviews(p => ({ ...p, [asset.path]: asset.previewUrl! }))
-      onAssetSelected(kind, asset)
-      setNote(engineOn
-        ? `已放到本机：${assetName(asset.path)}，发布时会用它填进${schema.name}后台`
-        : `已在本机预览：${assetName(asset.path)}。正式发布需先启动引擎再重选一次（演示模式不受影响）。`)
-    } catch (e) {
-      setNote(`文件处理失败：${e instanceof Error ? e.message : String(e)}`)
-    } finally {
-      setBusy('')
-    }
-  }
 
   const splitTags = (v: string) => v.split(/[,，\n]/).map(s => s.trim()).filter(Boolean)
   const setTags = (tags: string[]) => onOverride('tags', tags.join('，'))
@@ -158,43 +132,8 @@ export default function PlatformMirror({ platform, ctx, result, masterThumb, onO
             <span className="pm-muted">{value ? '已开启' : '未开启'}</span>
           </label>
         )
-      case 'cover': {
-        const path = resolveFieldPath(f, ctx)
-        const src = previews[path] || (coverSourceOf(ctx) === 'master' ? masterThumb : undefined)
-        return (
-          <div className="pm-asset-row">
-            <button className={`pm-cover-box ${path ? 'has' : ''}`}
-              disabled={busy === 'cover'} onClick={() => coverInput.current?.click()}>
-              {src ? <img src={src} alt="封面预览" />
-                : path ? <span className="pm-cover-name">{assetName(path)}</span>
-                  : <span>＋<br />选封面</span>}
-            </button>
-            <div className="pm-asset-side">
-              <div className="pm-asset-main">{path ? assetName(path) : '还没选封面'}</div>
-              <div className="pm-asset-sub">
-                推荐 {schema.coverRatio} · {coverSourceOf(ctx) === 'master' ? '来自左边母版封面' : coverSourceOf(ctx) === 'platform' ? '这家单独选的封面' : '点方框选封面'}
-              </div>
-              {path && <button className="pm-mini-btn" onClick={() => onAssetSelected('cover', { path: '', name: '' })}>移除</button>}
-            </div>
-          </div>
-        )
-      }
-      case 'file': {
-        const path = resolveFieldPath(f, ctx)
-        return (
-          <div className="pm-asset-row">
-            <button className={`pm-video-box ${path ? 'has' : ''}`}
-              disabled={busy === 'video'} onClick={() => videoInput.current?.click()}>
-              {busy === 'video' ? '正在放到本机…' : path ? '▶' : '＋ 选视频'}
-            </button>
-            <div className="pm-asset-side">
-              <div className="pm-asset-main">{path ? assetName(path) : '还没选视频'}</div>
-              <div className="pm-asset-sub">{schema.mediaRule} · {path ? '来自左边母版，在这里换会替换四个平台' : '会先用左边母版视频，没有才在这里选'}</div>
-              {path && <button className="pm-mini-btn" onClick={() => onAssetSelected('video', { path: '', name: '' })}>移除</button>}
-            </div>
-          </div>
-        )
-      }
+      case 'cover':return coverEditor
+      case 'file':return <p>{assetName(resolveFieldPath(f,ctx))||'请在左侧选择视频'} · {schema.mediaRule}</p>
       case 'note':
         // 参与话题这类"点选一个"的说明字段，也能真点
         if (f.options?.length) {
@@ -224,7 +163,7 @@ export default function PlatformMirror({ platform, ctx, result, masterThumb, onO
     const badge = badgeOf(f, overridden)
     const pending = f.required && !fieldFilled(f, ctx)
     return (
-      <div className={`pm-field ${pending ? 'is-pending' : ''}`} key={f.id}>
+      <div id={`field-${f.id}`} className={`pm-field ${pending ? 'is-pending' : ''}`} key={f.id}>
         <div className="pm-label">
           {f.required && <span className="pm-star">*</span>}
           <span className="pm-label-name">{f.label}</span>
@@ -243,18 +182,18 @@ export default function PlatformMirror({ platform, ctx, result, masterThumb, onO
       <div className="pm-head">
         <div>
           <div className="pm-title">{schema.name} · 发布视频 <span className="pm-pill">母版自动映射</span></div>
-          <div className="pm-sub">视频、封面、标题、正文、话题都已从左边自动映射过来。这里只做两件事：核对有没有出入，把多余的字段（如分区、声明）补填一下。每格都能改、能单独选文件。</div>
+          <div className="pm-sub">单独修改的项目会保留，其他字段跟随母版。</div>
         </div>
         <button className="pm-link" onClick={() => setShowMap(v => !v)}>{showMap ? '收起映射表' : '查看映射表'}</button>
       </div>
 
       {/* 这一轮实际发生的适配，让"自适应"看得见 */}
       <div className="pm-adapt">
-        <div className="pm-adapt-title">这次自动做了什么</div>
+        <div className="pm-adapt-title">当前稿件</div>
         <div className="pm-adapt-grid">
-          <span>标题 <b>{result.titleCount} 字</b> / 上限 {platform === 'bilibili' ? 80 : platform === 'xiaohongshu' ? 20 : '按描述'}</span>
-          <span>正文 <b>{result.bodyCount} 字</b></span>
-          <span>{result.topicLabel} <b>{result.topicCount} 个</b></span>
+          <span>标题 <b>{Array.from(current('adapted.title')).length} 字</b> / 上限 {platform === 'bilibili' ? 80 : platform === 'xiaohongshu' ? 20 : platform==='douyin'?30:'选填'}</span>
+          <span>正文 <b>{Array.from(current('adapted.body')).length} 字</b></span>
+          <span>{result.topicLabel} <b>{platform==='bilibili'?splitTags(current('adapted.topics')).length:(current('adapted.body').match(/#[^\s#，。！,]+/g)||[]).length} 个</b></span>
           <span>封面 <b>{result.coverRatio}</b></span>
         </div>
         {result.warnings.length > 0 && <div className="pm-warnings">{result.warnings.join(' · ')}</div>}
@@ -262,15 +201,15 @@ export default function PlatformMirror({ platform, ctx, result, masterThumb, onO
 
       <div className="pm-status">
         <span className={`pm-status-dot ${ready === required.length ? 'ok' : ''}`} />
-        必填 {ready}/{required.length} 项已就绪
+        必填 {ready}/{required.length} 项已填写
         <span className="pm-sep">·</span>
         共 {schema.fields.length} 项
         <span className="pm-sep">·</span>
         {schema.calibrated ? '字段来自真实后台实测' : '字段上限来自官方规则，后台定位待校准'}
-        {edited > 0 && <><span className="pm-sep">·</span>已改 {edited} 项 <button className="pm-clear" onClick={onClear}>恢复母版映射</button></>}
+        {edited > 0 && <><span className="pm-sep">·</span>已改 {edited} 项 <button className="pm-clear" onClick={onClear}>恢复文案与选项</button></>}
       </div>
 
-      {note && <div className="pm-note">{note}</div>}
+
 
       {showMap && (
         <div className="pm-map">
@@ -298,9 +237,7 @@ export default function PlatformMirror({ platform, ctx, result, masterThumb, onO
                 <h3>{s.title}</h3>
                 {s.description && <span title={s.description}>{s.description}</span>}
               </div>
-              {s.key === 'upload' && (
-                <div className="pm-upload-note">点下面的方框就能选本机文件；选好后会立刻出现在下方「一键发布 → 素材」里，发布时直接填进后台。</div>
-              )}
+
               <div className={s.key === 'submit' ? 'pm-submit-row' : ''}>
                 {fields.filter(f => !isPlainNote(f)).map(renderField)}
               </div>
@@ -316,11 +253,7 @@ export default function PlatformMirror({ platform, ctx, result, masterThumb, onO
         <div className="pm-footnote">这是发布预览，按钮不会真的提交；确认无误后用下方「一键发布」。</div>
       </div>
 
-      {/* 隐藏的文件框：封面与视频各一个，全组件复用 */}
-      <input ref={coverInput} type="file" accept="image/*" hidden
-        onChange={e => { void pickFile('cover', e.target.files?.[0]); e.target.value = '' }} />
-      <input ref={videoInput} type="file" accept="video/*,image/*" hidden
-        onChange={e => { void pickFile('video', e.target.files?.[0]); e.target.value = '' }} />
+
     </div>
   )
 }

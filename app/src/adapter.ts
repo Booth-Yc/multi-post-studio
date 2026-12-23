@@ -58,7 +58,8 @@ function adaptXiaohongshu(draft: Draft): PlatformResult {
   // 话题是正文框里的 #话题 按钮，没有独立话题框，所以按 1000 字上限把话题并进正文算总长
   const topics = formatTopics(draft.topics.slice(0, 10), 'hash')
   if (draft.topics.length > 10) warnings.push(`原有 ${draft.topics.length} 个话题，小红书最多 10 个，已取前 10 个`)
-  const topicText = topics.length ? `\n\n${topics.join(' ')}` : ''
+  const missing=topics.filter(t=>!draft.body.includes(t))
+  const topicText = missing.length ? `\n\n${missing.join(' ')}` : ''
   const body = truncate(draft.body + topicText, 1000)
   if (body.cut) warnings.push('正文（含话题）超过 1000 字，已自动截断')
 

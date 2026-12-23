@@ -424,7 +424,7 @@ export interface FieldContext {
 /** 取某平台最终会用的封面：平台单独选过就用它，否则用母版封面 */
 export function coverPathOf(ctx: FieldContext): string {
   const key = ctx.platform || 'bilibili'
-  return ctx.covers?.[key] || ctx.masterCover || ''
+  return ctx.covers?.[key] || ctx.covers?.[key==='bilibili'?'auto4:3':'auto3:4'] || ctx.masterCover || ''
 }
 
 /** 封面是从母版映射来的，还是这个平台另选的 */
@@ -440,7 +440,11 @@ export function resolveFieldValue(field: FieldDef, ctx: FieldContext): string {
   if (ctx.overrides[field.id] !== undefined) return ctx.overrides[field.id]
   switch (field.source) {
     case 'adapted.title': return ctx.adapted.title
-    case 'adapted.body': return ctx.adapted.body
+    case 'adapted.body': {
+      if(ctx.platform!=='channels'&&ctx.platform!=='douyin')return ctx.adapted.body
+      const topics=ctx.adapted.topics.map(t=>'#'+t.replace(/^#|#$/g,'')).filter(t=>!ctx.adapted.body.includes(t))
+      return [ctx.adapted.body,topics.join(' ')].filter(Boolean).join('\n\n')
+    }
     case 'adapted.topics': return ctx.adapted.topics.join('，')
     case 'media': {
       const p = ctx.media[0]
@@ -498,18 +502,7 @@ export function buildMappingPayload(ctx: FieldContext, platform: PlatformKey = c
   for (const f of PLATFORM_SCHEMAS[platform].fields) {
     if (f.kind === 'note' || f.kind === 'action') continue
     const isFile = f.kind === 'cover' || f.kind === 'file'
-    let value = isFile ? resolveFieldPath(f, ctx) : resolveFieldValue(f, ctx)
-    // 视频号/抖音没有独立话题输入框：话题要打进「描述/简介」框里，
-    // 所以把母版话题并到该平台正文字段的值末尾（这两家的话题字段都是 note，不单独映射）。
-    // 小红书的话题已在适配层 adaptXiaohongshu 并入正文，这里不再重复并入。
-    const inlineTopicPlatforms = ['channels', 'douyin']
-    const bodyIds = ['description', 'caption']
-    if (inlineTopicPlatforms.includes(platform) && bodyIds.includes(f.id)) {
-      const topics = resolveFieldValue(
-        { id: 'topics', label: '话题', source: 'adapted.topics', section: 'basic', kind: 'note' }, ctx,
-      )
-      if (topics.trim()) value = `${value}\n\n${topics}`.trim()
-    }
+    const value = isFile ? resolveFieldPath(f, ctx) : resolveFieldValue(f, ctx)
     out[f.id] = {
       value,
       kind: f.kind,
@@ -519,5 +512,7 @@ export function buildMappingPayload(ctx: FieldContext, platform: PlatformKey = c
       userSet: ctx.overrides[f.id] !== undefined,
     }
   }
+  const extra=ctx.covers?.[platform+'Wide']||(platform==='douyin'?ctx.covers?.['auto4:3']:platform==='bilibili'?ctx.covers?.['auto16:9']:'')
+  if(extra) out.coverWide={value:extra,kind:'cover',userSet:true,selectors:['input[type="file"][accept*="image"]']}
   return out
 }

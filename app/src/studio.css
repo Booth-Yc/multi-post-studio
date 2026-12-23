@@ -1,0 +1,27 @@
+.app{max-width:1520px;padding:0 22px 10px}
+.app .topbar{padding:14px 4px}
+.main>*{min-width:0}
+#player{width:100%;max-height:228px;background:#121419;border-radius:14px}
+.meta,.variants,.fixes,.seg,.dock{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px}
+.meta{margin:6px 0;color:var(--text-2)}
+.variants{align-items:start;margin:8px 0}
+.variants>div{flex:1;min-width:138px}
+.variants img{display:block;width:100%;max-width:180px;object-fit:cover;border-radius:12px;margin:10px 0}
+.variants input[type=range]{max-width:110px}
+.variants button,.pick,.fixes button,.seg button,.dest{display:inline-block;background:#eef3fa;color:#22548c;border:0;padding:8px 11px;border-radius:10px;font-size:13px;cursor:pointer}
+.variants button,.pick{margin:2px}
+.fixes button{background:#fff2db;color:#8e4706}
+.seg button[aria-pressed=true],.dest[aria-pressed=true]{background:#195fcb;color:white}
+.preview-panel .tabs{background:var(--surface);position:sticky;top:0;z-index:4;flex-wrap:wrap;padding:9px 0;overflow:auto}
+.tab small{font-size:11px}
+.app .publish-panel{position:relative;margin:10px 0 0;padding:12px 16px;flex:none;max-height:34vh;overflow:auto;box-shadow:0 -4px 22px #17284d09}
+.dock{position:sticky;top:-12px;background:var(--surface);z-index:6;padding:5px 0}
+.dock .publish-go{margin:0 0 0 auto;width:auto;min-width:160px;padding:12px 20px}
+.settings{padding:12px}
+.pm-field{scroll-margin-top:90px}
+.phone{margin:12px auto;width:min(100%,310px);padding:12px;background:var(--surface);border:1px solid var(--border);border-radius:26px;box-shadow:0 8px 26px #14214a12;overflow-wrap:anywhere}
+.phone img{width:100%;border-radius:16px}
+.phone p{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line;font-size:14px;margin:10px 0}
+.phone b{color:var(--accent)}
+@media(min-width:960px){.app{height:100dvh;min-height:0}.app .main{grid-template-columns:minmax(0,2fr) minmax(0,3fr);min-height:0;align-items:stretch;gap:16px}.main>section{overflow:auto;overscroll-behavior:contain;padding:18px}.main .preview-panel{padding-top:0}.preview-panel>.panel-head{padding-top:18px}}
+@media(max-width:959px){.app .main{grid-template-columns:1fr}.app .publish-panel{position:sticky;bottom:0;z-index:8}.app{padding:0 8px}.dock{gap:4px}.dock button{font-size:12px;padding:7px}}

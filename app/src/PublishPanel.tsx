@@ -37,7 +37,9 @@ interface Result {
 
 interface Props {
   draft: Draft
-  /** 各平台适配后的成品内容（键为界面平台键，视频号是 channels） */
+  checks: Record<PlatformKey,{id:string,msg:string}[]>
+  locate:(key:PlatformKey,id:string)=>void
+  busy:boolean
   adapted: Record<PlatformKey, { title: string; body: string; topics: string[] }>
   /** 各平台预览里改过的字段值；发布时和预览用同一份 */
   fieldOverrides: Record<PlatformKey, Record<string, string>>
@@ -50,7 +52,7 @@ interface Props {
   onMediaPathsChange: (paths: string[]) => void
 }
 
-export default function PublishPanel({ draft, adapted, fieldOverrides, covers, masterCover, mediaPaths, onMediaPathsChange }: Props) {
+export default function PublishPanel({ checks,locate,busy,draft, adapted, fieldOverrides, covers, masterCover, mediaPaths, onMediaPathsChange }: Props) {
   const [demo, setDemo] = useState(true)
   const [selected, setSelected] = useState<Set<Platform>>(new Set(['douyin', 'xiaohongshu']))
   const [auth, setAuth] = useState<AuthStatus[]>([])
@@ -61,7 +63,8 @@ export default function PublishPanel({ draft, adapted, fieldOverrides, covers, m
   const [results, setResults] = useState<Result[]>([])
   const [note, setNote] = useState('')
   const [loginPending, setLoginPending] = useState<Platform | null>(null)
-  const [pauseFirst, setPauseFirst] = useState(true)
+  const [safe,setSafe]=useState(false)
+  const [expanded,expand]=useState(false)
   const [calibrating, setCalibrating] = useState<Platform | null>(null)
   const [manualPath, setManualPath] = useState('')
   const [uploading, setUploading] = useState(false)
@@ -75,7 +78,7 @@ export default function PublishPanel({ draft, adapted, fieldOverrides, covers, m
       const r = await fetch(`${ENGINE}/api/status`, { signal: AbortSignal.timeout(1500) })
       const data = await r.json()
       setAuth(data.status || [])
-      setEngineOn(true)
+      setSafe(data.manualApproval===true);setEngineOn(true)
       setAutoHint(data.autoSaveHint || '')
       const run = data.publishRun
       setRunStage(run && !run.finished ? (run.stage || '') : '')
@@ -170,7 +173,14 @@ export default function PublishPanel({ draft, adapted, fieldOverrides, covers, m
     setNote(`完成：成功 ${out.length} 个（本地演示，未真发到平台，无需启动引擎）`)
   }
 
+  const keys=[...selected].map((p):PlatformKey=>p==='wechat'?'channels':p)
+  const problems=draft.contentType==='video'?keys.flatMap(k=>checks[k].map(q=>({...q,k}))):[]
   const doPublish = async () => {
+    if(publishing||busy||uploading)return
+    if(problems.length){const q=problems[0];locate(q.k,q.id);setNote(PLATFORM_SCHEMAS[q.k].name+' · '+q.msg);return}
+    if(!demo&&!media.length){setNote('请先选择素材');return}
+    if(!demo&&!safe){setNote('请启动新版发布引擎，当前版本不支持人工确认');expand(true);return}
+    if(!demo&&keys.some(k=>Object.values(buildMappingPayload({draft,platform:k,media,covers,masterCover,adapted:adapted[k],overrides:fieldOverrides[k]},k)).some(v=>v.value.startsWith('local:')&&['file','cover'].includes(v.kind)))){setNote('素材仅供预览，请连接引擎后重新选择');return}
     if (selected.size === 0) { setNote('请先勾选至少一个平台'); return }
     if (!engineOn) {
       if (demo) { await localPublish(); return }
@@ -178,13 +188,15 @@ export default function PublishPanel({ draft, adapted, fieldOverrides, covers, m
     }
     if (!demo) {
       const unauth = [...selected].filter(p => !authOk(p))
-      if (unauth.length) {
+      if (unauth.length) {expand(true);
         setNote(`这些平台还没授权：${unauth.map(p => PLATFORMS.find(x => x.key === p)?.name).join('、')}。请先授权，或打开演示模式。`)
         return
       }
     }
 
+    if(!demo&&!window.confirm('准备在 '+keys.map(k=>PLATFORM_SCHEMAS[k].name).join('、')+' 打开投稿页。请逐个平台核对并确认。\n'+keys.flatMap(k=>('warnings' in adapted[k]?(adapted[k] as {warnings:string[]}).warnings:[]).map(w=>PLATFORM_SCHEMAS[k].name+' · '+w)).join('\n')))return
     setPublishing(true)
+    expand(false)
     setResults([])
     setNote('')
 
@@ -205,7 +217,7 @@ export default function PublishPanel({ draft, adapted, fieldOverrides, covers, m
         body: mapping[idFor(key, 'adapted.body') || 'description']?.value ?? a?.body ?? draft.body,
         tags: mapping[idFor(key, 'adapted.topics') || 'tags']?.value !== undefined
           ? splitTags(mapping[idFor(key, 'adapted.topics') || 'tags'].value)
-          : (a?.topics || draft.topics),
+          : [],
         media,
         kind: draft.contentType,
       }
@@ -225,13 +237,13 @@ export default function PublishPanel({ draft, adapted, fieldOverrides, covers, m
           targets,
           options: demo
             ? { mockBaseUrl: MOCK, headless: true, jitterMs: [400, 800], retries: 0 }
-            : { pauseBeforeSubmit: pauseFirst, pauseMs: 8000 },
+            : {pauseBeforeSubmit:true,retries:0},
         }),
       })
       const report = await r.json()
       if (report.error) { setNote(`发布出错：${report.error}`); return }
       setResults(report.results || [])
-      setNote(`完成：成功 ${report.succeeded} 个，失败 ${report.failed} 个${demo ? '（演示模式，未真发到平台）' : '（真实发布，结果请到平台创作中心复核）'}`)
+      setNote(`完成：成功 ${report.succeeded} 个，失败 ${report.failed} 个${demo ? '（演示模式，未真发到平台）' : '（提交操作完成，请到平台创作中心复核）'}`)
     } catch (e) {
       setNote(`连接引擎失败：${e instanceof Error ? e.message : String(e)}`)
     } finally {
@@ -296,18 +308,25 @@ export default function PublishPanel({ draft, adapted, fieldOverrides, covers, m
 
   return (
     <section className="publish-panel">
+      <div className="dock">
+        <button className="ghost-btn" onClick={()=>expand(!expanded)}>{demo?'演示模式':'真实发布'} · {expanded?'收起':'账号与设置'}</button>
+        {PLATFORMS.map(p=><button key={p.key} disabled={publishing} className="dest" aria-pressed={selected.has(p.key)} onClick={()=>toggle(p.key)}>{selected.has(p.key)?'✓ ':''}{p.name}{!demo&&!authOk(p.key)?' · 未授权':''}</button>)}
+        <button className="publish-go" disabled={busy||uploading||publishing||!selected.size} onClick={doPublish}>{busy?'处理素材中':publishing?'正在发布…':problems.length?'处理 '+problems.length+' 项':(demo?'模拟发布':'准备投稿')+' · '+selected.size+' 个平台'}</button>
+      </div>
+      {!demo&&!safe&&<p role="alert">请重启发布引擎以启用人工确认。当前已暂停真实投稿。</p>}
+      {expanded&&<div className="settings">
       <div className="panel-head">
         <div>
           <h2>一键发布</h2>
           <p className="sub">勾选平台，填一次内容，同时发布</p>
         </div>
         <label className="demo-switch" title="演示模式用本地模拟后台，不碰真实账号">
-          <input type="checkbox" checked={demo} onChange={e => {
+          <input type="checkbox" disabled={publishing} checked={demo} onChange={e => {
             const next = e.target.checked
             setDemo(next)
             if (!next) {
               setSelected(new Set())
-              setNote('已切到真实发布：为安全起见清空了平台勾选。请只勾 1 个平台、发 1 条测试内容。')
+              setNote('已切到真实发布：为安全起见清空了平台勾选。将在每个平台等待你确认。')
             } else setNote('')
           }} />
           <span className="track" />
@@ -331,28 +350,7 @@ export default function PublishPanel({ draft, adapted, fieldOverrides, covers, m
         </div>
       )}
 
-      <div className="publish-section-title">发布到（可多选）</div>
-      <div className="platform-grid">
-        {PLATFORMS.map(p => {
-          const isSel = selected.has(p.key)
-          const isAuthed = authOk(p.key)
-          return (
-            <button
-              key={p.key}
-              className={`platform-card ${isSel ? 'selected' : ''}`}
-              style={{ '--pc': p.color } as React.CSSProperties}
-              onClick={() => toggle(p.key)}
-            >
-              <span className="pc-icon">{p.icon}</span>
-              <span className="pc-name">{p.name}</span>
-              <span className="pc-status">
-                {demo ? '演示' : isAuthed ? '已授权' : '未授权'}
-              </span>
-              {isSel && <span className="pc-check">✓</span>}
-            </button>
-          )
-        })}
-      </div>
+
 
       {!demo && (
         <div className="auth-row">
@@ -377,20 +375,13 @@ export default function PublishPanel({ draft, adapted, fieldOverrides, covers, m
         </div>
       )}
 
-      {!demo && (
-        <label className="pause-check">
-          <input type="checkbox" checked={pauseFirst} onChange={e => setPauseFirst(e.target.checked)} />
-          提交前暂停 8 秒，让我在有头浏览器里看一眼
-        </label>
-      )}
-
-      <div className="publish-section-title">素材（{draft.contentType === 'video' ? '视频' : '图片'}，可选）</div>
+      {draft.contentType!=='video'&&<>
       <button className="media-pick" onClick={pickMedia} disabled={uploading}>
         <span className="media-plus">+</span>
         {uploading ? '正在准备素材…' : media.length ? `已选 ${media.length} 个文件` : '选择本地图片/视频'}
       </button>
       <input id="media-input" type="file" multiple hidden
-        accept={draft.contentType === 'video' ? 'video/*' : 'image/*'}
+        accept="image/*"
         onChange={onMediaChange} />
 
       {media.length > 0 && (
@@ -405,14 +396,8 @@ export default function PublishPanel({ draft, adapted, fieldOverrides, covers, m
           <button className="auth-btn" onClick={addManualPath}>添加</button>
         </div>
       )}
-
-      <button className="publish-go" onClick={doPublish} disabled={publishing || uploading}>
-        {publishing ? (
-          <><span className="spinner" /> 正在发布到 {selected.size} 个平台…</>
-        ) : (
-          <>一键发布到 {selected.size} 个平台 →</>
-        )}
-      </button>
+      </>}
+      </div>}
 
       {publishing && !demo && (
         <div className="publish-progress">
@@ -433,7 +418,7 @@ export default function PublishPanel({ draft, adapted, fieldOverrides, covers, m
               <span className="rr-icon">{r.ok ? '✓' : '✕'}</span>
               <span className="rr-name">{PLATFORMS.find(p => p.key === r.platform)?.name}</span>
               <span className="rr-msg">
-                {r.ok ? (r.demo ? '模拟发布成功' : '发布成功') : (r.error || '失败')}
+                {r.ok ? (r.demo ? '模拟发布成功' : '已提交 · 请到创作中心核对') : (r.error || '失败')}
               </span>
               <span className="rr-time">{(r.elapsedMs / 1000).toFixed(1)}s</span>
             </div>
@@ -441,7 +426,7 @@ export default function PublishPanel({ draft, adapted, fieldOverrides, covers, m
         </div>
       )}
 
-      <div className="publish-privacy">
+      <div style={{display:"none"}}>
         <span className="lock">🔒</span>
         登录态加密存本机，账号不上传 · 演示模式不碰真实账号
       </div>

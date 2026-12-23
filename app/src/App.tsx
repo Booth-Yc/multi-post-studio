@@ -3,10 +3,13 @@ import { adapt, defaultDraft, PLATFORM_ORDER, charCount } from './adapter'
 import type { Draft, PlatformKey, PlatformResult } from './types'
 import PublishPanel from './PublishPanel'
 import PlatformMirror from './PlatformMirror'
-import type { PickedAsset } from './media-upload'
-import { assetName, engineOnline, thumbnailDataUrl, uploadAsset } from './media-upload'
+import {Covers,crop,saveImage} from './Covers'
+import {check,ratios,type VideoInfo} from './checks'
+import {buildMappingPayload} from './field-schema'
+import { assetName, engineOnline, uploadAsset } from './media-upload'
 import type { FieldContext } from './field-schema'
 import './App.css'
+import './studio.css'
 
 const STORAGE_KEY = 'multipost-draft-v1'
 const OVERRIDE_KEY = 'multipost-field-overrides-v2'
@@ -28,7 +31,7 @@ function loadDraft(): Draft {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) return { ...defaultDraft(), ...JSON.parse(raw) }
   } catch { /* 本地数据坏了就用默认 */ }
-  return defaultDraft()
+  return {...defaultDraft(),contentType:'video',title:'',body:'',topics:[],videoSeconds:0,location:'',aiAssisted:false}
 }
 
 /** 每个平台单独存"在预览里改过的字段"，互不影响 */
@@ -130,50 +133,71 @@ function App() {
     setDraft(d => ({ ...d, [key]: value }))
   }
 
-  /** 预览里选了封面/视频：更新本机路径，发布面板会用同一份 */
-  const onAssetSelected = (kind: 'cover' | 'video', asset: PickedAsset) => {
-    if (kind === 'cover') {
-      setCovers(prev => ({ ...prev, [activeTab]: asset.path }))
-    } else {
-      setMediaPaths(asset.path ? [asset.path] : [])
-    }
+  const [busy,lock]=useState(false)
+  const [source,setSource]=useState<File>()
+  const [photos,setPhotos]=useState<Record<string,string>>(()=>JSON.parse(localStorage.getItem('coverThumbs3')||'{}'))
+  const [info,setInfo]=useState<VideoInfo|undefined>(()=>JSON.parse(localStorage.getItem('clipInfo3')||'null'))
+  const [url,setUrl]=useState('')
+  const [tag,setTag]=useState('')
+  useEffect(()=>()=>{if(url)URL.revokeObjectURL(url)},[url])
+  useEffect(()=>{localStorage.setItem('coverThumbs3',JSON.stringify(photos));localStorage.setItem('clipInfo3',JSON.stringify(info||null))},[photos,info])
+  const checks=Object.fromEntries(PLATFORM_ORDER.map(k=>[k,check(k,{...ctx,platform:k,adapted:result.platforms[k],overrides:fieldOverrides[k]},info)])) as Record<PlatformKey,ReturnType<typeof check>>
+  function locate(k:PlatformKey,id:string){
+    setActiveTab(k);setMirror(true)
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      const el=document.getElementById('field-'+id)
+      el?.scrollIntoView({block:'center',behavior:'smooth'})
+      el?.animate([{background:'#fff0bd'},{background:'transparent'}],{duration:1800})
+    }))
   }
-
-  /** 左边母版选视频：一次选好，四个平台共用（预览和发布都读这一份） */
-  const pickMasterVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0]
-    if (!f) return
-    try {
-      const on = await engineOnline()
-      const asset = await uploadAsset(f, on)
-      setMediaPaths([asset.path])
-      setDraft(d => ({ ...d, contentType: 'video' }))
-      setMasterVideoNote(on
-        ? `已上传母版视频：${assetName(asset.path)}，四个平台共用；要换视频就在左边重新上传。`
-        : `已在本地预览：${assetName(asset.path)}。正式发布需先启动引擎再重选一次。`)
-    } catch (err) {
-      setMasterVideoNote(`视频处理失败：${err instanceof Error ? err.message : String(err)}`)
-    }
-    e.target.value = ''
+  function commitTags(v:string){
+    update('topics',[...new Set([...draft.topics,...v.split(/[,，\n#]+/).map(t=>t.trim()).filter(Boolean)])]);setTag('')
   }
-
-  /** 左边母版选封面：一次选好，四个平台默认都用它 */
-  const pickMasterCover = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0]
-    if (!f) return
-    try {
-      const on = await engineOnline()
-      const asset = await uploadAsset(f, on)
-      setMasterCover(asset.path)
-      setMasterThumb(await thumbnailDataUrl(f).catch(() => ''))
-      setMasterCoverNote(on
-        ? `已选母版封面：${assetName(asset.path)}，四个平台默认都用它；哪家比例不合，可在右边单独换。`
-        : `已在本地预览：${assetName(asset.path)}。正式发布需先启动引擎再重选一次。`)
-    } catch (err) {
-      setMasterCoverNote(`封面处理失败：${err instanceof Error ? err.message : String(err)}`)
-    }
-    e.target.value = ''
+  async function video(f?:File){
+   if(!f||busy)return
+   if(!f.type.startsWith('video/')&&!/\.(mp4|mov|mkv|webm)$/i.test(f.name)){setMasterVideoNote('请选择视频文件');return}
+   lock(true);setMasterVideoNote('正在读取视频并保存到本机…')
+   const u=URL.createObjectURL(f)
+   try{
+    const v=document.createElement('video');v.preload='metadata'
+    await new Promise<void>((ok,no)=>{v.onloadedmetadata=()=>ok();v.onerror=()=>no(Error('浏览器无法读取此视频，请检查编码'));v.src=u})
+    if(!Number.isFinite(v.duration)||!v.videoWidth)throw Error('视频时长或分辨率无效')
+    const on=await engineOnline(),a=await uploadAsset(f,on)
+    setMediaPaths([a.path]);setUrl(u);setInfo({path:a.path,width:v.videoWidth,height:v.videoHeight,seconds:v.duration,size:f.size})
+    setDraft(d=>({...d,contentType:'video',videoSeconds:Math.ceil(v.duration)}))
+    setMasterVideoNote(on?'':'仅供预览，连接引擎后请重新选择视频')
+   }catch(e){URL.revokeObjectURL(u);setMasterVideoNote(String(e))}finally{lock(false)}
   }
+  async function cover(f?:File,k?:string){
+    if(busy)return
+    if(k&&!f){setPhotos(p=>({...p,[k]:''}));setCovers(c=>({...c,[k]:''}));return}
+    if(!f)return
+    lock(true);setMasterCoverNote('正在处理封面…')
+    try{
+     const on=await engineOnline()
+     if(k){const a=await saveImage(f,on);setCovers(c=>({...c,[k]:a.path}));setPhotos(p=>({...p,[k]:a.thumb}))}
+     else{
+      const files:Record<string,string>={},pics:Record<string,string>={}
+      for(const r of ['3:4','4:3','16:9']){
+       const a=await saveImage(await crop(f,r),on);files['auto'+r]=a.path;pics['auto'+r]=a.thumb
+      }
+      setSource(f);setMasterCover(files['auto3:4']);setMasterThumb(pics['auto3:4'])
+      setPhotos(p=>({...p,...pics}));setCovers(c=>({...c,...files}))
+     }
+     setMasterCoverNote(on?'':'仅预览，正式发布前请连接引擎并重新选择')
+    }catch(e){setMasterCoverNote(String(e))}finally{lock(false)}
+  }
+  function capture(){
+    const v=document.querySelector<HTMLVideoElement>('#player')
+    if(!v||v.readyState<2)return
+    v.pause()
+    const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d')!.drawImage(v,0,0)
+    c.toBlob(b=>{if(b)void cover(new File([b],'frame.jpg',{type:'image/jpeg'}))},'image/jpeg',.96)
+  }
+  const payload=buildMappingPayload(ctx,activeTab)
+  const finalTitle=payload.title?.value??payload.shortTitle?.value??''
+  const finalBody=payload.description?.value??payload.caption?.value??''
+  const finalTags=payload.tags?.value.split('，').filter(Boolean)||[]
 
   const handleCopy = async (text: string, label: string) => {
     try {
@@ -184,7 +208,7 @@ function App() {
   }
 
   const copyAll = () => {
-    const text = `${active.title}\n\n${active.body}\n\n${active.topics.join(' ')}`
+    const text=[finalTitle,finalBody,finalTags.join(' ')].filter(Boolean).join('\n\n')
     handleCopy(text, active.key)
   }
 
@@ -210,9 +234,9 @@ function App() {
           <div className="panel-head">
             <div>
               <h2>母版内容</h2>
-              <p className="sub">按最严标准写，自动适配到各平台</p>
+              <p className="sub">共用一份素材和文案，各平台可单独调整</p>
             </div>
-            <button className="ghost-btn" onClick={() => setDraft(defaultDraft())}>重置</button>
+            <button className="ghost-btn" disabled={busy} onClick={()=>{if(confirm('清空当前草稿、素材和平台修改？')){setDraft({...defaultDraft(),contentType:'video',title:'',body:'',topics:[],videoSeconds:0,location:'',aiAssisted:false});setMasterCover('');setMasterThumb('');setMediaPaths([]);setSource(undefined);setUrl('');setInfo(undefined);setPhotos({});setCovers({});setTag('');setFieldOverrides({douyin:{},channels:{},bilibili:{},xiaohongshu:{}});setMasterVideoNote('');setMasterCoverNote('')}}}>新建草稿</button>
           </div>
 
           {/* 母版体检提示 */}
@@ -225,46 +249,48 @@ function App() {
           )}
 
           {/* ① 母版视频：第一步先传视频，一次选好四个平台共用 */}
-          <div className="field">
+          {draft.contentType==='image'&&<button className='ghost-btn' onClick={()=>{setMediaPaths([]);update('contentType','video')}}>切换到视频投稿</button>}
+          {draft.contentType==='video'&&<div className="field">
             <span className="field-label">① 视频文件 <em>{mediaPaths[0] ? assetName(mediaPaths[0]) : '未上传'}</em></span>
-            <button className={`master-video-pick ${mediaPaths[0] ? 'has' : ''}`} onClick={() => document.getElementById('master-video-input')?.click()}>
+            {url&&<video id="player" src={url} controls playsInline/>}
+            {info&&info.path===mediaPaths[0]&&<p className="meta">{info.width} × {info.height}　{Math.floor(info.seconds/60)}:{String(Math.floor(info.seconds%60)).padStart(2,'0')}　{(info.size/1048576).toFixed(1)} MB</p>}
+            <button disabled={busy} className="master-video-pick" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void video(e.dataTransfer.files[0])}} onClick={()=>document.getElementById('master-video-input')?.click()}>
               <span className="mvp-icon">{mediaPaths[0] ? '▶' : '🎬'}</span>
               <span className="mvp-text">
-                <b>{mediaPaths[0] ? '更换视频' : '上传视频（第一步）'}</b>
+                <b>{mediaPaths[0] ? '更换视频' : '拖入视频或点击选择'}</b>
                 <small>{mediaPaths[0] ? assetName(mediaPaths[0]) : '选一个本机视频，自动映射到四个平台'}</small>
               </span>
-            </button>
-            <input id="master-video-input" type="file" accept="video/*" hidden onChange={pickMasterVideo} />
-            <div className="mcp-hint">先传视频：上传一次，四个平台共用；要换视频就在左边重新上传。右边预览只做核对和补填。</div>
-            {mediaPaths[0] && (
-              <button className="mcp-remove" onClick={() => { setMediaPaths([]); setMasterVideoNote('已移除母版视频') }}>移除视频</button>
-            )}
+            </button><input id="master-video-input" type="file" accept="video/*" hidden onChange={e=>{void video(e.target.files?.[0]);e.target.value=''}}/>
+            <div className="mcp-hint">视频保存在本机，确认投稿时再传到平台。</div>
+            {mediaPaths[0]&& <button className="mcp-remove" disabled={busy} onClick={()=>{setUrl('');setInfo(undefined);setMediaPaths([]);update('videoSeconds',0);setMasterVideoNote('')}}>移除视频</button>}
             {masterVideoNote && <div className="mcp-note">{masterVideoNote}</div>}
-          </div>
+          </div>}
 
           {/* ② 母版封面：选一次，四个平台默认共用 */}
           <div className="field">
             <span className="field-label">② 封面 <em>{masterCover ? assetName(masterCover) : '未选'}</em></span>
-            <button className="master-cover-pick" onClick={() => document.getElementById('master-cover-input')?.click()}>
+            {masterThumb&&<img width="72" src={masterThumb} alt="母版封面"/>}
+            {url&&<button className="ghost-btn" disabled={busy} onClick={capture}>截取当前画面</button>}
+            <button disabled={busy} className="master-cover-pick" onClick={() => document.getElementById('master-cover-input')?.click()}>
               <span className="mcp-plus">＋</span>
               <span>{masterCover ? '更换封面' : '选择一张封面图片'}</span>
             </button>
-            <input id="master-cover-input" type="file" accept="image/*" hidden onChange={pickMasterCover} />
+            <input id="master-cover-input" type="file" accept="image/*" hidden onChange={e=>{void cover(e.target.files?.[0]);e.target.value=''}}/>
             <div className="mcp-hint">选好会自动映射到右边四个平台；各家比例不同，也能在预览里单独换一张。</div>
             {masterCover && (
-              <button className="mcp-remove" onClick={() => { setMasterCover(''); setMasterThumb(''); setMasterCoverNote('已移除母版封面') }}>移除母版封面</button>
+              <button className="mcp-remove" disabled={busy} onClick={()=>{setMasterCover('');setMasterThumb('');setSource(undefined);setMasterCoverNote('');setPhotos(p=>Object.fromEntries(Object.entries(p).filter(([k])=>!k.startsWith('auto'))));setCovers(p=>Object.fromEntries(Object.entries(p).filter(([k])=>!k.startsWith('auto'))))}}>移除母版封面</button>
             )}
             {masterCoverNote && <div className="mcp-note">{masterCoverNote}</div>}
           </div>
 
           {/* ③ 主标题 */}
           <label className="field">
-            <span className="field-label">③ 主标题 <em>{charCount(draft.title)}/20</em></span>
+            <span className="field-label">③ 主标题 <em>{charCount(draft.title)} 字 · 小红书 20 / 抖音 30 / B站 80</em></span>
             <input
               value={draft.title}
               onChange={e => update('title', e.target.value)}
               placeholder="20 字以内，核心词放前面"
-              maxLength={40}
+              maxLength={160}
             />
           </label>
 
@@ -280,16 +306,12 @@ function App() {
           </label>
 
           {/* ⑤ 话题标签 */}
-          <label className="field">
-            <span className="field-label">⑤ 话题标签 <em>{draft.topics.length} 个，用逗号或换行分开</em></span>
-            <textarea
-              className="topics-input"
-              value={draft.topics.join('，')}
-              onChange={e => update('topics', e.target.value.split(/[,，\n]/).map(t => t.trim()).filter(Boolean))}
-              placeholder="收纳整理，桌面改造，生活技巧"
-              rows={2}
-            />
-          </label>
+          <div className="field">
+          <span className="field-label">⑤ 话题标签 <em>{draft.topics.length} 个</em></span>
+          <div className="variants">{draft.topics.map((t,i)=><button key={i} onClick={()=>update('topics',draft.topics.filter((_,j)=>i!==j))}>#{t.replace(/^#/,'')} ×</button>)}</div>
+          <input value={tag} placeholder="输入话题，回车添加或粘贴多条" onChange={e=>{const v=e.target.value;if(/[,，\n]/.test(v)&&!(e.nativeEvent as InputEvent).isComposing)commitTags(v);else setTag(v)}} onBlur={()=>{if(tag)commitTags(tag)}} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();commitTags(tag)}}}/>
+          {draft.body.match(/#[^\s#，。！,]+/g)&&<button className="ghost-btn" onClick={()=>commitTags(draft.body.match(/#[^\s#，。！,]+/g)!.join(','))}>提取正文话题</button>}
+          </div>
 
           {/* 次要设置：内容类型、时长、AI 标注、位置（用不到可不管） */}
           <details className="advanced-settings">
@@ -300,11 +322,11 @@ function App() {
                 <div className="segmented">
                   <button
                     className={draft.contentType === 'image' ? 'active' : ''}
-                    onClick={() => update('contentType', 'image')}
+                    onClick={() => {if(draft.contentType!=='image'){setMediaPaths([]);setInfo(undefined);setUrl('');update('contentType','image')}}}
                   >图文</button>
                   <button
                     className={draft.contentType === 'video' ? 'active' : ''}
-                    onClick={() => update('contentType', 'video')}
+                    onClick={() => {if(draft.contentType!=='video'){setMediaPaths([]);update('contentType','video')}}}
                   >视频</button>
                 </div>
               </div>
@@ -313,7 +335,7 @@ function App() {
                   <span className="field-label">时长（秒）<em>{Math.round(draft.videoSeconds / 60)} 分钟</em></span>
                   <input
                     type="number"
-                    value={draft.videoSeconds}
+                    readOnly={!!info} value={draft.videoSeconds}
                     onChange={e => update('videoSeconds', Math.max(0, Number(e.target.value)))}
                     min={0}
                   />
@@ -353,13 +375,9 @@ function App() {
           <div className="panel-head">
             <div>
               <h2>平台预览</h2>
-              <p className="sub">{showMirror ? '母版自动映射到各家发布页，看到什么就填什么' : '自动适配结果，可直接复制去发布'}</p>
+              <p className="sub">{showMirror?'核对平台差异，单独修改不影响其他平台':'模拟展示，实际效果以平台为准'}</p>
             </div>
-            <label className="mirror-switch" title="按各平台发布页的字段展示，并可直接改值、选封面">
-              <input type="checkbox" checked={mirror} onChange={e => setMirror(e.target.checked)} />
-              <span className="track" />
-              <span>映射预览</span>
-            </label>
+            <div className="seg">{['发布设置','成品预览'].map((t,i)=><button key={t} aria-pressed={mirror===(i===0)} onClick={()=>setMirror(i===0)}>{t}</button>)}</div>
           </div>
 
           {/* 平台切换标签 */}
@@ -370,20 +388,21 @@ function App() {
                 <button
                   key={key}
                   className={`tab ${activeTab === key ? 'active' : ''}`}
-                  onClick={() => setActiveTab(key)}
+                  onClick={() => {setActiveTab(key);document.querySelector(".preview-panel")?.scrollTo(0,0)}}
                   style={{ '--tab-color': meta.color } as React.CSSProperties}
                 >
                   <span className="tab-icon">{meta.icon}</span>
-                  {result.platforms[key].name}
-                  {result.platforms[key].warnings.length > 0 && <span className="warn-dot" />}
+                  {result.platforms[key].name}<small>{checks[key].length?checks[key].length+' 待补':result.platforms[key].warnings.length?'需核对':'✓'}</small>
+
                 </button>
               )
             })}
           </div>
-
+          <div className="fixes">{checks[activeTab].map(q=><button key={q.msg} onClick={()=>locate(activeTab,q.id)}>{q.msg} ↗</button>)}</div>
           {/* 当前平台：映射预览（默认）/ 简洁适配结果 */}
           {!showMirror && (
           <div className="result-card" style={{ '--accent': PLATFORM_META[activeTab].color, '--accent-soft': PLATFORM_META[activeTab].soft } as React.CSSProperties}>
+            <div className="phone">{(photos[activeTab]||photos['auto'+ratios[activeTab][0]]||masterThumb)&&<img src={photos[activeTab]||photos['auto'+ratios[activeTab][0]]||masterThumb}/>}<h3>{finalTitle}</h3><p>{finalBody}</p><b>{finalTags.join(' ')}</b></div>
             <div className="result-head">
               <div>
                 <h3>{active.name}版</h3>
@@ -403,29 +422,29 @@ function App() {
 
             <div className="result-block">
               <div className="block-label">
-                标题 <em>{active.titleCount} 字</em>
-                <button className="mini-copy" onClick={() => handleCopy(active.title, `${active.key}-title`)}>复制</button>
+                标题 <em>{charCount(finalTitle)} 字</em>
+                <button className="mini-copy" onClick={() => handleCopy(finalTitle, `${active.key}-title`)}>复制</button>
               </div>
-              <div className="result-text title-text">{active.title || '（空）'}</div>
+              <div className="result-text title-text">{finalTitle || '（空）'}</div>
             </div>
 
             <div className="result-block">
               <div className="block-label">
-                正文 <em>{active.bodyCount} 字</em>
-                <button className="mini-copy" onClick={() => handleCopy(active.body, `${active.key}-body`)}>复制</button>
+                正文 <em>{charCount(finalBody)} 字</em>
+                <button className="mini-copy" onClick={() => handleCopy(finalBody, `${active.key}-body`)}>复制</button>
               </div>
-              <div className="result-text body-text">{active.body || '（空）'}</div>
+              <div className="result-text body-text">{finalBody || '（空）'}</div>
             </div>
 
             <div className="result-block">
               <div className="block-label">
-                {active.topicLabel} <em>{active.topicCount} 个</em>
-                <button className="mini-copy" onClick={() => handleCopy(active.topics.join(' '), `${active.key}-topics`)}>复制</button>
+                {active.topicLabel} <em>{finalTags.length?finalTags.length+' 个':'已在正文中显示'}</em>
+                <button className="mini-copy" onClick={() => handleCopy(finalTags.join(' '), `${active.key}-topics`)}>复制</button>
               </div>
               <div className="topics-row">
-                {active.topics.length > 0
-                  ? active.topics.map((t, i) => <span className="topic-chip" key={i}>{t}</span>)
-                  : <span className="muted">（空）</span>}
+                {finalTags.length > 0
+                  ? finalTags.map((t, i) => <span className="topic-chip" key={i}>{t}</span>)
+                  : <span className="muted">发布前请在平台核对话题关联</span>}
               </div>
             </div>
 
@@ -447,12 +466,11 @@ function App() {
               platform={activeTab}
               ctx={ctx}
               result={active}
-              masterThumb={masterThumb}
+              key={activeTab} coverEditor={<Covers platform={activeTab} photos={photos} original={source} change={(k,f)=>void cover(f,k)} busy={busy}/>}
               onOverride={(id, value) => setFieldOverrides(prev => ({
                 ...prev, [activeTab]: { ...prev[activeTab], [id]: value },
               }))}
               onClear={() => setFieldOverrides(prev => ({ ...prev, [activeTab]: {} }))}
-              onAssetSelected={onAssetSelected}
             />
           )}
         </section>
@@ -460,7 +478,7 @@ function App() {
 
       {/* 一键发布面板：勾选平台，填一次内容，同时发布 */}
       <PublishPanel
-        draft={draft}
+        checks={checks} locate={locate} busy={busy} draft={draft}
         adapted={result.platforms}
         fieldOverrides={fieldOverrides}
         covers={covers}
@@ -469,9 +487,7 @@ function App() {
         onMediaPathsChange={setMediaPaths}
       />
 
-      <footer className="footer">
-        数据只存本机 · 登录态加密不上传 · 规则依据 2026-12 平台官方资料
-      </footer>
+
     </div>
   )
 }

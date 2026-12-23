@@ -104,7 +104,7 @@ app.get('/api/status', (_req, res) => {
   const mediaLimits = Object.fromEntries(
     Object.entries(MEDIA_LIMITS).map(([key, v]) => [key, { label: limitFor(key).label, note: v.note }]),
   );
-  res.json({ status, sessions: listSessions(), storage: storageInfo(), loginPending: loginPlatform, autoSaveHint, mediaLimits, publishRun: getRun() });
+  res.json({ manualApproval: true, status, sessions: listSessions(), storage: storageInfo(), loginPending: loginPlatform, autoSaveHint, mediaLimits, publishRun: getRun() });
 });
 
 /** 打开登录页：有头浏览器，用户自己扫码/登录。登录态只在本机内存里，未落盘。 */
@@ -247,7 +247,7 @@ app.post('/api/publish', async (req, res) => {
     headless: isDemo ? true : (opts.headless ?? false),
     jitterMs: opts.jitterMs || [1500, 3500],
     // 真实发布默认不自动重试：重试会再传一遍几个 GB 的视频，还可能重复投稿
-    retries: opts.retries ?? (isDemo ? 1 : 0),
+    retries: isDemo ? (opts.retries ?? 1) : 0,
     pauseBeforeSubmit: opts.pauseBeforeSubmit ?? false,
     pauseMs: opts.pauseMs,
     selectors: opts.selectors,

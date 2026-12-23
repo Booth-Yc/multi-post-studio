@@ -6,6 +6,27 @@ import type { Locator, Page } from 'playwright';
 import type { AdapterOptions, Platform, PlatformAdapter, PostContent } from '../types.js';
 import { setStage } from '../run-state.js';
 
+async function approve(page:Page, wide?:string){
+  setStage('请在平台浏览器中核对内容，点击确认提交或取消')
+  await page.bringToFront()
+  const ok=await page.evaluate((extra)=>new Promise<boolean>(resolve=>{
+    const box=document.createElement('div')
+    box.style.cssText='position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#152337;color:white;padding:14px;border-radius:14px;box-shadow:0 5px 30px #0004;font:14px system-ui;max-width:80vw'
+    const label=document.createElement('div')
+    label.textContent='一稿四方 · 核对视频、封面、话题及必填信息后再提交。'+(extra?'请核对第二张封面，若未自动填入请手动选择 '+extra:'')
+    box.append(label)
+    for(const [i,name] of ['取消本次投稿','确认提交到本平台'].entries()){
+      const b=document.createElement('button')
+      b.type='button'; b.textContent=name
+      b.style.cssText='margin:8px 8px 0 0;border:0;padding:8px 14px;border-radius:8px;cursor:pointer;background:'+(i?'#206ae0;color:white':'white;color:#222')
+      b.onclick=e=>{if(e.isTrusted){box.remove();resolve(i===1)}}
+      box.append(b)
+    }
+    document.body.append(box)
+  }),wide?.split(/[\\/]/).pop()||'')
+  if(!ok)throw new Error('用户已取消，未提交')
+}
+
 /** 平台默认选择器（真实平台创作中心）。平台改版后由外部 selectors 覆盖。 */
 export const DEFAULT_SELECTORS: Record<Platform, Record<string, string>> = {
   xiaohongshu: {
@@ -109,10 +130,7 @@ export abstract class BaseAdapter implements PlatformAdapter {
     // 5) 平台特有步骤（例如 B站 等视频上传完成、等按钮可用）
     await this.beforeSubmit(page, content, sel);
 
-    // 6) 安全阀门：提交前留时间人工看一眼有头浏览器（不合适可直接关掉浏览器/终止引擎）
-    if (opts.pauseBeforeSubmit) {
-      await page.waitForTimeout(opts.pauseMs ?? 8000);
-    }
+    if (!opts.demo) await approve(page,opts.mapping?.coverWide?.value)
 
     // 7) 提交
     if (!await page.locator(sel.submit).count()) {
@@ -214,7 +232,7 @@ export async function fillFromMapping(
         done.tags = true;
       } else if (entry.kind === 'text' || entry.kind === 'textarea') {
         const ok = await fillFirst(page, entry.selectors, entry.value);
-        if (id === 'title') done.title = ok;
+        if (id === 'title' || id === 'shortTitle') done.title = ok;
         if (id === 'description') done.body = ok;
       } else if (entry.kind === 'select') {
         const l = await findFirst(page, entry.selectors);
@@ -245,7 +263,12 @@ export async function uploadCoverFromMapping(
   const input = await findFirst(page, entry.selectors);
   if (!input) return false;
   try {
+    if(!await input.evaluate(el=>el.getAttribute('accept')?.includes('image'))) return false;
     await input.setInputFiles(entry.value);
+    if(mapping.coverWide?.value){
+      const labeled=page.locator('input[type="file"][accept*="image"][aria-label*="横"], input[type="file"][accept*="image"][name*="landscape" i]')
+      if(await labeled.count()===1 && !await input.evaluate(el=>el.matches('[aria-label*="横"],[name*="landscape" i]')))await labeled.setInputFiles(mapping.coverWide.value)
+    }
     await page.waitForTimeout(800);
     return true;
   } catch { return false; }
@@ -365,11 +388,7 @@ export class BilibiliAdapter extends BaseAdapter {
     // 预览里选好的封面：按映射表定位规则自动填进封面框
     await uploadCoverFromMapping(page, opts.mapping);
 
-    // 安全门：有头浏览器里留时间人工补分区/封面
-    if (opts.pauseBeforeSubmit) {
-      setStage('B站：提交前暂停几秒，可在自动打开的 Chrome 里人工补分区/封面…');
-      await page.waitForTimeout(opts.pauseMs ?? 8000);
-    }
+    await approve(page,opts.mapping?.coverWide?.value)
 
     const btn = await findFirst(page, [
       'button:has-text("立即投稿")', 'span:has-text("立即投稿")', 'button:has-text("投稿")',
